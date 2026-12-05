@@ -3314,7 +3314,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.57';
+  var DM_VER = 'v4.59';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -7748,7 +7748,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       if (rm) rows.push(['RM works', esc([rm.st === 'done' ? 'Completed ' + (rm.doneAt || '') : rm.st === 'inprog' ? 'In progress since ' + (rm.startAt || '') : rm.st === 'sub' || rm.need === 'yes' ? 'Contractor' : 'To do', rm.note || ''].filter(Boolean).join(' · '))]);
       body = '<p class="srd-sum srd-lead" dir="auto">' + esc(o.sum || '—') + '</p>' +
         (/[\u0600-\u06FF]/.test(o.sum || '') ? '<a class="btn xs" target="_blank" rel="noopener noreferrer" href="https://translate.google.com/?sl=ar&tl=en&op=translate&text=' + encodeURIComponent(String(o.sum).slice(0, 1500)) + '">Translate to English ↗</a>' : '') +
-        (CLOUD && window.DM_CLOUD.mxAllowed && window.DM_CLOUD.mxAllowed() ? '<h4>Photos from Maximo</h4>' + (o.st === 'O' ? '<div id="srdPh"></div>' : '<p class="muted">Closed SR — photos are kept only while an SR is open.</p>') : '') +
+        (CLOUD && window.DM_CLOUD.mxAllowed && window.DM_CLOUD.mxAllowed() ? '<h4>Photos from Maximo</h4>' + ((o.st === 'O' || !o.mxc || /^REWORK$/i.test(String(o.mx || '').trim())) ? '<div id="srdPh"></div>' : '<p class="muted">Closed in Maximo — photos are kept only while an SR is open in Maximo.</p>') : '') +
         '<h4>Details</h4><dl class="srd-g">' + rows.map(function (r) { return '<div><dt>' + esc(r[0]) + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl>' +
         (engStatusOk(o) ? '<h4>Work status</h4><div class="srd-ws"><select id="srdWs" aria-label="Work status">' + [['open', 'Open / not completed'], ['done', 'Completed on site'], ['mx', 'Closed in Maximo']].map(function (x) { var cur = rm && rm.mxDone ? 'mx' : rm && rm.st === 'done' ? 'done' : 'open'; return '<option value="' + x[0] + '"' + (cur === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select> <button class="btn xs primary" id="srdWsGo">Save</button> <span class="status" id="srdWsSt"></span>' + (rm && rm.mxDone ? '<div class="muted" style="font-size:.78rem">Closed in Maximo by ' + esc(rm.mxBy || 'engineer') + ' · ' + esc(rm.mxDone) + '</div>' : rm && rm.doneBy ? '<div class="muted" style="font-size:.78rem">Completed by ' + esc(rm.doneBy) + ' · ' + esc(rm.doneAt || '') + '</div>' : '') + '</div>' : '') +
         (CLOUD && window.DM_CLOUD.flagCanSet && window.DM_CLOUD.flagCanSet() ? '<h4>Update status</h4>' + window.DM_CLOUD.flagFormHTML(o.id, 'srdFl') : '') +
