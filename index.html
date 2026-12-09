@@ -3314,7 +3314,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.59';
+  var DM_VER = 'v4.61';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -3894,7 +3894,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   async function ppmLoad() {
     if (!VIEW) { try { await sb.rpc('ppm_rehome'); } catch (e) { } }   // reports of a changed PPM supervisor go to the current one
     var res = await Promise.all([ppmPaged('ppm_works', '*', 'wo'), ppmPaged('ppm_reports', 'wo,uid,status,data,prepared_name,updated_at,sent_at,signed_at,approved_at,cust,sup_name,mx_at', 'wo')]);
-    PPM.works = res[0]; PPM.reps = {}; res[1].forEach(function (x) { PPM.reps[x.wo] = x; });
+    PPM.works = res[0].filter(function (w) { return !w.deleted_at; }); PPM.reps = {}; res[1].forEach(function (x) { PPM.reps[x.wo] = x; });
   }
   async function ppmApp() {
     loadingScreen('Loading PPM works…');
@@ -4267,6 +4267,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var f = PPO.f, q = f.q.trim().toLowerCase();
     return PPO.works.filter(function (w) {
       var st = ppoSt(w), r = PPO.reps[w.wo];
+      if (f.st === 'deleted') { if (!w.deleted_at) return false; } else if (w.deleted_at) return false;
       if (!w.active && st === 'none') return false;
       if (f.ty && w.rtype !== f.ty) return false;
       if (f.st === 'none' && st !== 'none') return false; if (f.st === 'draft' && st !== 'draft') return false; if (f.st === 'cust' && ['ready', 'sent', 'csigned'].indexOf(st) < 0) return false;
@@ -4275,30 +4276,30 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     }).sort(function (a, b) { return (+a.target || 0) - (+b.target || 0); });
   }
   function ppoDraw() {
-    var el = PPO.el, W = PPO.works.filter(function (w) { return w.active || PPO.reps[w.wo]; }), cnt = { none: 0, draft: 0, cust: 0, signed: 0, nomx: 0 };
+    var el = PPO.el, ndel = PPO.works.filter(function (w) { return w.deleted_at; }).length, W = PPO.works.filter(function (w) { return !w.deleted_at && (w.active || PPO.reps[w.wo]); }), cnt = { none: 0, draft: 0, cust: 0, signed: 0, nomx: 0 };
     W.forEach(function (w) { var s = ppoSt(w), r = PPO.reps[w.wo]; if (s === 'none') cnt.none++; else if (s === 'draft') cnt.draft++; else if (s === 'signed') { cnt.signed++; if (!r.mx_at) cnt.nomx++; } else cnt.cust++; });
     var list = ppoList(), f = PPO.f, o = function (v, t, c) { return '<option value="' + esc(v) + '"' + (v === c ? ' selected' : '') + '>' + esc(t) + '</option>'; }, nsel = list.filter(function (w) { return PPO.sel[w.wo]; }).length;
     var stl = { none: '<span class="pill na">No report</span>', draft: '<span class="pill na">Draft</span>', ready: '<span class="pill avg">Ready</span>', sent: '<span class="pill avg">Link sent</span>', csigned: '<span class="pill avg">Signed on site – supervisor to approve</span>', signed: '<span class="pill good">Signed</span>' };
     el.innerHTML = '<div class="kpis">' + [['PPM works in the list', W.length, PPO.works.length ? 'APPR · CAC, ELECT-DB, WC, WAC, SAC, ELECT-LIGHT' : 'upload the list below'], ['No report yet', cnt.none, 'on the PPM phones'], ['Drafts', cnt.draft, 'being prepared'], ['Waiting for customer', cnt.cust, 'ready, link sent or to approve'], ['Signed', cnt.signed, 'by the customer'], ['To upload to Maximo', cnt.nomx, 'signed, not marked uploaded']].map(function (x) { return '<div class="kpi"><span class="l">' + x[0] + '</span><span class="v">' + x[1] + '</span><span class="s">' + x[2] + '</span></div>'; }).join('') + '</div>' +
       (ppoCanEdit() ? '<div class="panel" style="margin-top:12px"><h3>Upload the PPM works list<small>Maximo "List of Work Orders" — Status APPR and Route CAC, ELECT-DB, WC, WAC, SAC, ELECT-LIGHT are kept</small></h3><p class="muted" style="margin:0 0 8px">New work orders are added; work orders no longer in the file are removed unless a report was started. Reports are never deleted by an upload.</p><div class="form"><div class="f"><label for="ppoF">Excel file</label><input type="file" id="ppoF" accept=".xlsx,.xls,.csv"></div></div><div id="ppoPend"></div><div class="status" id="ppoSt1"></div></div>' : '') +
       '<div class="filters" style="margin:12px 0 8px;padding:0"><div class="f"><label for="ppoTy">Work type</label><select id="ppoTy">' + o('', 'All', f.ty) + Object.keys(PPM_TYPES).map(function (k) { return o(k, k === 'LIGHT' ? 'ELECT-LIGHT' : k === 'DB' ? 'ELECT-DB' : k, f.ty); }).join('') + '</select></div>' +
-      '<div class="f"><label for="ppoS">Status</label><select id="ppoS">' + o('', 'All', f.st) + o('none', 'No report yet', f.st) + o('draft', 'Drafts', f.st) + o('cust', 'Waiting for customer', f.st) + o('signed', 'Signed', f.st) + o('nomx', 'Signed, not uploaded to Maximo', f.st) + '</select></div>' +
+      '<div class="f"><label for="ppoS">Status</label><select id="ppoS">' + o('', 'All', f.st) + o('none', 'No report yet', f.st) + o('draft', 'Drafts', f.st) + o('cust', 'Waiting for customer', f.st) + o('signed', 'Signed', f.st) + o('nomx', 'Signed, not uploaded to Maximo', f.st) + (ppoCanEdit() ? o('deleted', 'Deleted works (' + ndel + ')', f.st) : '') + '</select></div>' +
       '<div class="f"><label for="ppoQ">Search</label><input id="ppoQ" type="search" value="' + esc(f.q) + '" placeholder="WO, site, route"></div></div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn primary" id="ppoZip"' + (nsel ? '' : ' disabled') + '>⬇ PDF (' + nsel + ' selected' + (nsel > 1 ? ', ZIP' : '') + ')</button>' + (ppoCanEdit() ? '<button class="btn" id="ppoMxOn"' + (nsel ? '' : ' disabled') + '>Mark uploaded to Maximo</button><button class="btn" id="ppoMxOff"' + (nsel ? '' : ' disabled') + '>Undo uploaded</button>' : '') + '<span class="status" id="ppoSt2"></span></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn primary" id="ppoZip"' + (nsel ? '' : ' disabled') + '>⬇ PDF (' + nsel + ' selected' + (nsel > 1 ? ', ZIP' : '') + ')</button>' + (ppoCanEdit() ? '<button class="btn" id="ppoMxOn"' + (nsel ? '' : ' disabled') + '>Mark uploaded to Maximo</button><button class="btn" id="ppoMxOff"' + (nsel ? '' : ' disabled') + '>Undo uploaded</button>' + (f.st === 'deleted' ? '<button class="btn primary" id="ppoWRes"' + (nsel ? '' : ' disabled') + '>↩ Restore selected works (' + nsel + ')</button>' : '<button class="btn danger" id="ppoWDel"' + (nsel ? '' : ' disabled') + '>🗑 Delete selected works (' + nsel + ')</button>') : '') + '<span class="status" id="ppoSt2"></span></div>' +
       '<div class="tw" style="max-height:560px"><table class="t"><thead><tr><th><input type="checkbox" id="ppoAll" aria-label="Select all"></th><th>WO</th><th>Type</th><th>Description</th><th>Route</th><th>Zone</th><th>Target</th><th>Status</th><th>Supervisor / team</th><th>Technician(s)</th><th>Customer</th><th>Maximo</th><th></th></tr></thead><tbody>' +
       list.slice(0, 500).map(function (w) {
         var r = PPO.reps[w.wo], st = ppoSt(w), c = (r && r.cust) || {};
-        return '<tr><td>' + (r ? '<input type="checkbox" data-pps="' + esc(w.wo) + '"' + (PPO.sel[w.wo] ? ' checked' : '') + ' aria-label="Select WO ' + esc(w.wo) + '">' : '') + '</td><td>' + esc(w.wo) + '</td><td>' + esc(w.rtype === 'LIGHT' ? 'ELECT-LIGHT' : w.rtype === 'DB' ? 'ELECT-DB' : w.rtype) + '</td><td>' + esc(w.descr || '') + (w.active ? '' : '<div class="muted" style="font-size:.72rem">not in the latest list</div>') + '</td><td>' + esc(w.route || '') + '</td><td>' + esc(w.zone || '') + '</td><td>' + (w.target ? esc(dmDxb(+w.target - 4 * 3600e3, true)) : '') + '</td><td>' + stl[st] + '</td>' +
+        return '<tr' + (w.deleted_at ? ' style="opacity:.6"' : '') + '><td>' + (r || ppoCanEdit() ? '<input type="checkbox" data-pps="' + esc(w.wo) + '"' + (PPO.sel[w.wo] ? ' checked' : '') + ' aria-label="Select WO ' + esc(w.wo) + '">' : '') + '</td><td>' + esc(w.wo) + '</td><td>' + esc(w.rtype === 'LIGHT' ? 'ELECT-LIGHT' : w.rtype === 'DB' ? 'ELECT-DB' : w.rtype) + '</td><td>' + esc(w.descr || '') + (w.deleted_at ? '<div class="muted" style="font-size:.72rem;color:#b42318">deleted ' + esc(dmDxb(w.deleted_at, true)) + '</div>' : w.active ? '' : '<div class="muted" style="font-size:.72rem">not in the latest list</div>') + '</td><td>' + esc(w.route || '') + '</td><td>' + esc(w.zone || '') + '</td><td>' + (w.target ? esc(dmDxb(+w.target - 4 * 3600e3, true)) : '') + '</td><td>' + stl[st] + '</td>' +
           '<td>' + esc((r && (r.sup_name || '')) || '') + (r && r.prepared_name ? '<div class="muted" style="font-size:.72rem">team: ' + esc(r.prepared_name) + '</div>' : '') + '</td><td>' + esc(((r && r.data && r.data.techs) || []).join(', ')) + '</td><td>' + (c.name ? esc(c.name) + '<div class="muted" style="font-size:.72rem">' + esc(dmDxb(r.signed_at)) + (c.method === 'link' ? ' · link' : ' · on site') + '</div>' + (c.comments ? '<div class="muted" style="font-size:.72rem">“' + esc(c.comments) + '”</div>' : '') : '—') + '</td>' +
           '<td>' + (r && r.mx_at ? '✓ ' + esc(dmDxb(r.mx_at, true)) : '—') + '</td><td style="white-space:nowrap">' + (r ? '<button class="btn xs" data-ppp="' + esc(w.wo) + '">' + (st === 'signed' ? 'PDF' : 'Preview PDF') + '</button>' +
           (ppoCanSend() && ppoSendable(r) ? ' <button class="btn xs primary" data-ppl="' + esc(w.wo) + '">' + (st === 'sent' ? 'Send again' : 'Send for signature') + '</button>' : '') +
-          (ppoCanSend() && st === 'csigned' ? ' <button class="btn xs primary" data-ppok="' + esc(w.wo) + '">Approve</button>' : '') + (ppoCanEdit() ? (st !== 'draft' ? ' <button class="btn xs" data-ppr="' + esc(w.wo) + '">Re-open</button>' : '') + ' <button class="btn xs danger" data-ppd="' + esc(w.wo) + '">Delete</button>' : '') : '') + '</td></tr>';
+          (ppoCanSend() && st === 'csigned' ? ' <button class="btn xs primary" data-ppok="' + esc(w.wo) + '">Approve</button>' : '') + (ppoCanEdit() ? (st !== 'draft' ? ' <button class="btn xs" data-ppr="' + esc(w.wo) + '">Re-open</button>' : '') + ' <button class="btn xs danger" data-ppd="' + esc(w.wo) + '">Delete report</button>' : '') : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' + (list.length > 500 ? '<p class="muted">Showing 500 of ' + list.length + '. Use the filters.</p>' : '') + (!list.length ? '<p class="muted">Nothing for these filters.</p>' : '');
     var re = function () { PPO.sel = {}; ppoDraw(); };
     $('#ppoTy').onchange = function (e) { PPO.f.ty = e.target.value; re(); }; $('#ppoS').onchange = function (e) { PPO.f.st = e.target.value; re(); };
     var qt; $('#ppoQ').oninput = function (e) { clearTimeout(qt); qt = setTimeout(function () { PPO.f.q = e.target.value; ppoDraw(); var x = $('#ppoQ'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 300); };
     svcAll('[data-pps]').forEach(function (c) { c.onchange = function () { var k = c.getAttribute('data-pps'); if (c.checked) PPO.sel[k] = 1; else delete PPO.sel[k]; ppoDraw(); }; });
-    var withRep = list.slice(0, 500).filter(function (w) { return PPO.reps[w.wo]; });
+    var withRep = list.slice(0, 500).filter(function (w) { return PPO.reps[w.wo] || ppoCanEdit(); });
     $('#ppoAll').checked = !!withRep.length && withRep.every(function (w) { return PPO.sel[w.wo]; });
     $('#ppoAll').onchange = function (e) { withRep.forEach(function (w) { if (e.target.checked) PPO.sel[w.wo] = 1; else delete PPO.sel[w.wo]; }); ppoDraw(); };
     var sel = function () { return list.filter(function (w) { return PPO.sel[w.wo] && PPO.reps[w.wo]; }); };
@@ -4320,18 +4321,36 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     if (ppoCanEdit()) {
       var mark = async function (on) { var S = sel().filter(function (w) { return ppoSt(w) === 'signed'; }).map(function (w) { return w.wo; }); if (!S.length) return setMsg('ppoSt2', 'Select signed reports.', 'err'); var r = await sb.rpc('ppm_mx_mark', { p_wos: S, p_on: on }); if (r.error) return setMsg('ppoSt2', r.error.message, 'err'); S.forEach(function (wo) { PPO.reps[wo].mx_at = on ? new Date().toISOString() : null; }); PPO.sel = {}; ppoDraw(); setMsg('ppoSt2', r.data + ' report(s) updated.', 'ok'); };
       $('#ppoMxOn').onclick = function () { mark(true); }; $('#ppoMxOff').onclick = function () { mark(false); };
+      var allSel = function () { return list.filter(function (w) { return PPO.sel[w.wo]; }).map(function (w) { return w.wo; }); };
+      if ($('#ppoWDel')) $('#ppoWDel').onclick = async function () {
+        var S = allSel(); if (!S.length) return setMsg('ppoSt2', 'Select works first.', 'err');
+        var sg = S.filter(function (wo) { var r = PPO.reps[wo]; return r && (r.status === 'signed' || r.status === 'csigned'); }).length;
+        var wr = S.filter(function (wo) { return PPO.reps[wo]; }).length - sg;
+        if (sg === S.length) return setMsg('ppoSt2', 'Signed works cannot be deleted.', 'err');
+        if (!confirm('Delete ' + (S.length - sg) + ' PPM work(s) from the list?' + (wr ? '\n' + wr + ' of them have a report (draft / ready / link sent) — the report is deleted too.' : '') + (sg ? '\n' + sg + ' signed work(s) will NOT be deleted.' : '') + '\nDeleted works stay hidden when the list is uploaded again. You can restore them from Status → Deleted works.')) return;
+        this.disabled = true; var r = await sb.rpc('ppm_works_delete', { p_wos: S });
+        if (r.error) { this.disabled = false; return setMsg('ppoSt2', r.error.message, 'err'); }
+        PPO.sel = {}; await ppmOffice(PPO.el); var b = (r.data.blocked || []);
+        setMsg('ppoSt2', r.data.deleted + ' work(s) deleted.' + (b.length ? ' Not deleted (signed): ' + b.slice(0, 20).join(', ') + (b.length > 20 ? '…' : '') : ''), b.length ? 'err' : 'ok');
+      };
+      if ($('#ppoWRes')) $('#ppoWRes').onclick = async function () {
+        var S = allSel(); if (!S.length) return setMsg('ppoSt2', 'Select works first.', 'err');
+        this.disabled = true; var r = await sb.rpc('ppm_works_restore', { p_wos: S });
+        if (r.error) { this.disabled = false; return setMsg('ppoSt2', r.error.message, 'err'); }
+        PPO.sel = {}; await ppmOffice(PPO.el); setMsg('ppoSt2', r.data + ' work(s) restored.', 'ok');
+      };
       $('#ppoF').onchange = async function (e) {
         var file = e.target.files && e.target.files[0]; if (!file) return; setMsg('ppoSt1', 'Reading ' + file.name + '…'); $('#ppoPend').innerHTML = '';
         try {
           await svcLib('xlsx', function () { return !!window.XLSX; });
           var p = ppoParse(XLSX.read(await file.arrayBuffer(), { type: 'array' })), have = {}; PPO.works.forEach(function (w) { have[w.wo] = w; });
           var nNew = p.rows.filter(function (x) { return !have[x.wo]; }).length, ids = {}; p.rows.forEach(function (x) { ids[x.wo] = 1; });
-          var gone = PPO.works.filter(function (w) { return w.active && !ids[w.wo]; }), goneRep = gone.filter(function (w) { return PPO.reps[w.wo]; }).length;
-          $('#ppoPend').innerHTML = '<dl class="kv" style="margin-top:10px"><dt>File</dt><dd>' + esc(file.name) + ' · ' + H().fmt(p.all) + ' work orders</dd><dt>Kept (APPR + routes)</dt><dd><b>' + p.rows.length + '</b> · ' + Object.keys(p.by).map(function (k) { return (k === 'LIGHT' ? 'ELECT-LIGHT' : k === 'DB' ? 'ELECT-DB' : k) + ' ' + p.by[k]; }).join(' · ') + '</dd><dt>New in the list</dt><dd>' + nNew + '</dd><dt>No longer in the file</dt><dd>' + gone.length + (goneRep ? ' (' + goneRep + ' with a report are kept)' : '') + '</dd></dl>' +
+          var stillDel = p.rows.filter(function (x) { return have[x.wo] && have[x.wo].deleted_at; }).length, gone = PPO.works.filter(function (w) { return w.active && !w.deleted_at && !ids[w.wo]; }), goneRep = gone.filter(function (w) { return PPO.reps[w.wo]; }).length;
+          $('#ppoPend').innerHTML = '<dl class="kv" style="margin-top:10px"><dt>File</dt><dd>' + esc(file.name) + ' · ' + H().fmt(p.all) + ' work orders</dd><dt>Kept (APPR + routes)</dt><dd><b>' + p.rows.length + '</b> · ' + Object.keys(p.by).map(function (k) { return (k === 'LIGHT' ? 'ELECT-LIGHT' : k === 'DB' ? 'ELECT-DB' : k) + ' ' + p.by[k]; }).join(' · ') + '</dd><dt>New in the list</dt><dd>' + nNew + '</dd><dt>No longer in the file</dt><dd>' + gone.length + (goneRep ? ' (' + goneRep + ' with a report are kept)' : '') + '</dd>' + (stillDel ? '<dt>Deleted before</dt><dd>' + stillDel + ' (stay deleted)</dd>' : '') + '</dl>' +
             '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn primary" id="ppoGo"' + (p.rows.length ? '' : ' disabled') + '>Save the list (' + p.rows.length + ' works)</button><button class="btn" id="ppoNo">Cancel</button></div>';
           setMsg('ppoSt1', 'Check the numbers, then save.', 'ok');
           $('#ppoNo').onclick = function () { $('#ppoPend').innerHTML = ''; setMsg('ppoSt1', ''); e.target.value = ''; };
-          $('#ppoGo').onclick = async function () { this.disabled = true; var r = await sb.rpc('ppm_works_load', { p_rows: p.rows, p_file: file.name }); if (r.error) { this.disabled = false; return setMsg('ppoSt1', r.error.message, 'err'); } await ppmOffice(PPO.el); setMsg('ppoSt1', 'Saved: ' + r.data.rows + ' works (' + r.data.added + ' new, ' + r.data.removed + ' removed).', 'ok'); };
+          $('#ppoGo').onclick = async function () { this.disabled = true; var r = await sb.rpc('ppm_works_load', { p_rows: p.rows, p_file: file.name }); if (r.error) { this.disabled = false; return setMsg('ppoSt1', r.error.message, 'err'); } await ppmOffice(PPO.el); setMsg('ppoSt1', 'Saved: ' + r.data.rows + ' works (' + r.data.added + ' new, ' + r.data.removed + ' removed' + (r.data.still_deleted ? ', ' + r.data.still_deleted + ' deleted before stay deleted' : '') + ').', 'ok'); };
         } catch (er) { setMsg('ppoSt1', er.message || String(er), 'err'); }
       };
     }
