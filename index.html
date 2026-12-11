@@ -3352,7 +3352,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.62';
+  var DM_VER = 'v4.65';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -4510,46 +4510,52 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     try {
       var res = await Promise.all([rvRpcAll('rv_svc_list', { p_state: 'pending' }), (async function () { var out = []; for (var f = 0; ; f += 1000) { var r = await sb.from('ext_reports').select('*').order('up_at', { ascending: false }).range(f, f + 999); if (r.error) throw r.error; out = out.concat(r.data || []); if ((r.data || []).length < 1000) break; } return out; })()]);
       RV.svc = res[0]; RV.ext = res[1];
+      RV.dash = {}; for (var f2 = 0; ; f2 += 1000) { var dr = await sb.from('svc_reports').select('sr').order('sr').range(f2, f2 + 999); if (dr.error) break; (dr.data || []).forEach(function (x) { RV.dash[x.sr] = 1; }); if ((dr.data || []).length < 1000) break; }
+      RV.last = {}; RV.ext.forEach(function (x) { var l = RV.last[x.sr]; if (!l || String(x.up_at) > String(l.up_at)) RV.last[x.sr] = x; });
       if (!SVO.sig) { try { var sg = await sb.from('svc_settings').select('uid,sig_path'); SVO.sig = {}; (sg.data || []).forEach(function (x) { if (x.sig_path) SVO.sig[x.uid] = x.sig_path; }); } catch (e) { SVO.sig = {}; } }
       RV.stats = null; if (profile.role === 'admin') { var st = await sb.rpc('rv_stats'); RV.stats = st.error ? null : (st.data || []); }
     } catch (e) { el.innerHTML = '<div class="notice">' + (/rv_svc_list|ext_reports|schema cache|does not exist/i.test(e.message || '') ? 'Not set up yet: run the update <b>46_SQL_engineer_review.sql</b> in Supabase.' : 'Could not load: ' + esc(e.message || e)) + '</div>'; return; }
     rvDraw();
   }
+  // one report per SR: the dashboard report wins; otherwise only the latest email PDF of the SR is used
+  function rvExtWhy(x) { return RV.dash && RV.dash[x.sr] ? 'dash' : RV.last && RV.last[x.sr] && RV.last[x.sr].id !== x.id ? 'old' : ''; }
+  function rvExtUse(x) { return !rvExtWhy(x); }
   function rvExtList() {
     var f = RV.f.st;
     return RV.ext.filter(function (x) {
-      if (f === 'pending') return x.rv_status === 'pending'; if (f === 'newdl') return x.rv_status === 'approved' && !x.dl_at;
+      if (f === 'pending') return x.rv_status === 'pending' && rvExtUse(x); if (f === 'newdl') return x.rv_status === 'approved' && !x.dl_at && rvExtUse(x); if (f === 'notused') return !rvExtUse(x);
       if (f === 'dl') return x.rv_status === 'approved' && !!x.dl_at; if (f === 'returned') return x.rv_status === 'returned'; return true;
     });
   }
   function rvDraw() {
     var el = RV.el, E = RV.ext, n = function (fn) { return E.filter(fn).length; }, o = function (v, t, c) { return '<option value="' + esc(v) + '"' + (v === c ? ' selected' : '') + '>' + esc(t) + '</option>'; };
-    var pe = n(function (x) { return x.rv_status === 'pending'; }), tot = RV.svc.length + pe, list = rvExtList(), nsel = list.filter(function (x) { return RV.sel[x.id]; }).length;
+    var pe = n(function (x) { return x.rv_status === 'pending' && rvExtUse(x); }), tot = RV.svc.length + pe, list = rvExtList(), nsel = list.filter(function (x) { return RV.sel[x.id]; }).length;
     var stl = { pending: '<span class="pill avg">Waiting review</span>', approved: '<span class="pill good">Approved</span>', returned: '<span class="pill bad">Returned</span>' };
     var h = '<div class="kpis">' + [['Waiting review', tot, RV.svc.length + ' portal · ' + pe + ' email PDF'], ['Email PDFs approved', n(function (x) { return x.rv_status === 'approved'; }), n(function (x) { return x.rv_status === 'approved' && !x.dl_at; }) + ' not downloaded yet'], ['Email PDFs returned', n(function (x) { return x.rv_status === 'returned'; }), 'sent to the supervisor\'s Rework tab']].map(function (x) { return '<div class="kpi"><span class="l">' + x[0] + '</span><span class="v">' + x[1] + '</span><span class="s">' + x[2] + '</span></div>'; }).join('') + '</div>';
     if (rvEng()) h += '<div class="panel" style="margin-top:12px"><h3>Review the reports<small>One report at a time, oldest first. Approve, or return it to the supervisor with a note.</small></h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="rvGo"' + (tot ? '' : ' disabled') + '>▶ Start review (' + tot + ')</button><button class="btn" id="rvGoP"' + (RV.svc.length ? '' : ' disabled') + '>Portal reports only (' + RV.svc.length + ')</button><button class="btn" id="rvGoE"' + (pe ? '' : ' disabled') + '>Email PDFs only (' + pe + ')</button></div></div>';
     if (RV.stats) h += '<div class="panel" style="margin-top:12px"><h3>Reviews per engineer<small>Only the admin sees this table</small></h3><div class="tw"><table class="t"><thead><tr><th>Engineer</th><th class="n">Approved</th><th class="n">Returned</th><th class="n">Total</th><th class="n">Today</th><th class="n">Last 7 days</th><th>Last review</th></tr></thead><tbody>' +
       (RV.stats.length ? RV.stats.map(function (s) { return '<tr><td>' + esc(s.engineer || '') + '</td><td class="n">' + s.approved + '</td><td class="n">' + s.returned + '</td><td class="n"><b>' + s.total + '</b></td><td class="n">' + s.today + '</td><td class="n">' + s.last7 + '</td><td>' + esc(dmDxb(s.last_at)) + '</td></tr>'; }).join('') : '<tr><td colspan="7" class="muted">No reviews yet.</td></tr>') + '</tbody></table></div></div>';
-    if (!VIEW) h += '<div class="panel" style="margin-top:12px"><h3>Upload service reports received by email (PDF)<small>Select many PDFs at once. The SR number is read from the file name, otherwise from the text of the PDF.</small></h3><div class="form"><div class="f"><label for="rvF">PDF files</label><input type="file" id="rvF" accept="application/pdf,.pdf" multiple></div></div><div id="rvPend"></div><div class="status" id="rvSt1"></div></div>';
-    h += '<div class="panel" style="margin-top:12px"><h3>Reports from email (PDF)</h3><div class="filters" style="margin:0 0 8px;padding:0"><div class="f"><label for="rvS">Show</label><select id="rvS">' + o('pending', 'Waiting review', RV.f.st) + o('newdl', 'Approved – not downloaded', RV.f.st) + o('dl', 'Approved – downloaded', RV.f.st) + o('returned', 'Returned', RV.f.st) + o('', 'All', RV.f.st) + '</select></div></div>' +
+    if (!VIEW) h += '<div class="panel" style="margin-top:12px"><h3>Upload service reports received by email (PDF)<small>Select many PDFs at once. The SR number is read from the file name, otherwise from the text of the PDF.</small></h3><div style="margin-bottom:8px"><button class="btn" id="rvMiss" title="SRs with Maximo status REWORK, WAPPR, ZEWINSP, WINSP, ZEWAPPR, ZERETURNED, PENDING or INPRG that have no report on the dashboard and no approved email PDF">⬇ SRs without a dashboard report (Excel)</button>' + (profile.role === 'admin' ? ' <button class="btn" id="rvEm" title="Admin only: every SR whose service report was received by email (numbers kept by the portal), with its details">⬇ Reports received by email (Excel)</button>' : '') + ' <span class="status" id="rvSt0"></span></div><div class="form"><div class="f"><label for="rvF">PDF files</label><input type="file" id="rvF" accept="application/pdf,.pdf" multiple></div></div><div id="rvPend"></div><div class="status" id="rvSt1"></div></div>';
+    h += '<div class="panel" style="margin-top:12px"><h3>Reports from email (PDF)</h3><div class="filters" style="margin:0 0 8px;padding:0"><div class="f"><label for="rvS">Show</label><select id="rvS">' + o('pending', 'Waiting review', RV.f.st) + o('newdl', 'Approved – not downloaded', RV.f.st) + o('dl', 'Approved – downloaded', RV.f.st) + o('returned', 'Returned', RV.f.st) + o('notused', 'Not used (dashboard report / older copy) (' + n(function (x) { return !rvExtUse(x); }) + ')', RV.f.st) + o('', 'All', RV.f.st) + '</select></div></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn primary" id="rvZip"' + (nsel ? '' : ' disabled') + '>⬇ Download approved (' + nsel + ', one PDF per SR)</button><button class="btn" id="rvDlOff"' + (nsel ? '' : ' disabled') + '>Undo downloaded</button><span class="status" id="rvSt2"></span></div>' +
       '<div class="tw" style="max-height:480px"><table class="t"><thead><tr><th><input type="checkbox" id="rvAll" aria-label="Select all approved"></th><th>SR</th><th>File</th><th>Uploaded</th><th>Review</th><th>Engineer / note</th><th>Downloaded</th><th></th></tr></thead><tbody>' +
       list.slice(0, 400).map(function (x) {
-        return '<tr><td>' + (x.rv_status === 'approved' ? '<input type="checkbox" data-rvs="' + x.id + '"' + (RV.sel[x.id] ? ' checked' : '') + ' aria-label="Select SR ' + esc(x.sr) + '">' : '') + '</td><td>' + esc(x.sr) + '</td><td>' + esc(x.fname || '') + '</td><td>' + esc(x.up_name || '') + '<div class="muted" style="font-size:.72rem">' + esc(dmDxb(x.up_at)) + '</div></td><td>' + stl[x.rv_status] + '</td>' +
+        var why = rvExtWhy(x);
+        return '<tr' + (why ? ' style="opacity:.6"' : '') + '><td>' + (x.rv_status === 'approved' && !why ? '<input type="checkbox" data-rvs="' + x.id + '"' + (RV.sel[x.id] ? ' checked' : '') + ' aria-label="Select SR ' + esc(x.sr) + '">' : '') + '</td><td>' + esc(x.sr) + '</td><td>' + esc(x.fname || '') + '</td><td>' + esc(x.up_name || '') + '<div class="muted" style="font-size:.72rem">' + esc(dmDxb(x.up_at)) + '</div></td><td>' + (why === 'dash' ? '<span class="pill na">Dashboard report used</span>' : why === 'old' ? '<span class="pill na">Older copy – not used</span>' : stl[x.rv_status]) + '</td>' +
           '<td>' + esc(x.rv_name || '') + (x.rv_at ? '<div class="muted" style="font-size:.72rem">' + esc(dmDxb(x.rv_at)) + '</div>' : '') + (x.rv_note ? '<div style="font-size:.78rem">“' + esc(x.rv_note) + '”</div>' : '') + '</td><td>' + (x.dl_at ? '✓ ' + esc(dmDxb(x.dl_at, true)) : '—') + '</td>' +
           '<td style="white-space:nowrap"><button class="btn xs" data-rvo="' + x.id + '">Open</button>' + (x.rv_status !== 'approved' && !VIEW ? ' <button class="btn xs danger" data-rvd="' + x.id + '">Delete</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' + (list.length > 400 ? '<p class="muted">Showing 400 of ' + list.length + '.</p>' : '') + (!list.length ? '<p class="muted">Nothing here.</p>' : '') + '</div>';
     el.innerHTML = h;
     var g = function (id, k) { var b = $(id); if (b) b.onclick = function () { rvStart(k); }; }; g('#rvGo', ''); g('#rvGoP', 'svc'); g('#rvGoE', 'ext');
     $('#rvS').onchange = function (e) { RV.f.st = e.target.value; RV.sel = {}; rvDraw(); };
-    var appr = list.slice(0, 400).filter(function (x) { return x.rv_status === 'approved'; });
+    var appr = list.slice(0, 400).filter(function (x) { return x.rv_status === 'approved' && rvExtUse(x); });
     $('#rvAll').checked = !!appr.length && appr.every(function (x) { return RV.sel[x.id]; });
     $('#rvAll').onchange = function (e) { appr.forEach(function (x) { if (e.target.checked) RV.sel[x.id] = 1; else delete RV.sel[x.id]; }); rvDraw(); };
     svcAll('[data-rvs]').forEach(function (c) { c.onchange = function () { var k = c.getAttribute('data-rvs'); if (c.checked) RV.sel[k] = 1; else delete RV.sel[k]; rvDraw(); }; });
     var byId = function (id) { return RV.ext.filter(function (x) { return String(x.id) === String(id); })[0]; };
     svcAll('[data-rvo]').forEach(function (b) { b.onclick = function () { rvPdfView(byId(b.getAttribute('data-rvo'))); }; });
     svcAll('[data-rvd]').forEach(function (b) { b.onclick = async function () { var x = byId(b.getAttribute('data-rvd')); if (!confirm('Delete the uploaded PDF of SR ' + x.sr + ' (' + (x.fname || '') + ')?')) return; var r = await sb.rpc('ext_delete', { p_id: x.id }); if (r.error) return setMsg('rvSt2', r.error.message, 'err'); rvOffice(RV.el); }; });
-    var sel = function () { return list.filter(function (x) { return RV.sel[x.id] && x.rv_status === 'approved'; }); };
+    var sel = function () { return list.filter(function (x) { return RV.sel[x.id] && x.rv_status === 'approved' && rvExtUse(x); }); };
     $('#rvZip').onclick = async function () {
       var b = this, S = sel(); if (!S.length) return; b.disabled = true;
       try {
@@ -4565,6 +4571,67 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     };
     $('#rvDlOff').onclick = async function () { var S = sel(); var m = await sb.rpc('ext_mark_dl', { p_ids: S.map(function (x) { return x.id; }), p_on: false }); if (m.error) return setMsg('rvSt2', m.error.message, 'err'); RV.sel = {}; rvOffice(RV.el); };
     var fi = $('#rvF'); if (fi) fi.onchange = function (e) { rvFiles(Array.prototype.slice.call(e.target.files || []), e.target); };
+    var mb = $('#rvMiss'); if (mb) mb.onclick = function () { rvMissXlsx(mb); };
+    var eb = $('#rvEm'); if (eb) eb.onclick = function () { rvEmailXlsx(eb); };
+  }
+  // SRs open in Maximo (these statuses) with no report on the dashboard -> Excel (to get their reports from the email)
+  var RV_MXST = ['REWORK', 'WAPPR', 'ZEWINSP', 'WINSP', 'ZEWAPPR', 'ZERETURNED', 'PENDING', 'INPRG'];
+  async function rvMissXlsx(btn) {
+    var old = btn.textContent; btn.disabled = true; btn.textContent = 'Building…';
+    try {
+      var have = {}; for (var f = 0; ; f += 1000) { var r = await sb.from('svc_reports').select('sr').order('sr').range(f, f + 999); if (r.error) throw r.error; (r.data || []).forEach(function (x) { have[x.sr] = 1; }); if ((r.data || []).length < 1000) break; }
+      var ext = {}; RV.ext.forEach(function (x) { if (!ext[x.sr] || x.up_at > ext[x.sr].up_at) ext[x.sr] = x; });
+      var st = function (o) { return String(o.mx || '').trim().toUpperCase(); };
+      var L = ((RAWC && RAWC.cm) || []).filter(function (o) { return RV_MXST.indexOf(st(o)) >= 0 && !have[o.id] && !(ext[o.id] && ext[o.id].rv_status === 'approved'); })   // not approved yet
+        .sort(function (a, b) { return RV_MXST.indexOf(st(a)) - RV_MXST.indexOf(st(b)) || (+a.id || 0) - (+b.id || 0); });
+      if (!L.length) throw new Error('Every SR with these Maximo statuses has a dashboard report or an approved email PDF.');
+      await svcLib('xl', function () { return !!window.ExcelJS; });
+      var wb = new window.ExcelJS.Workbook(); wb.creator = 'DM Maintenance Portal';
+      var hd = function (ws, n) { ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3A5F' } }; ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: n } }; };
+      var ws = wb.addWorksheet('SRs without report', { views: [{ state: 'frozen', ySplit: 1 }] });
+      ws.columns = [['SR', 10], ['Work order', 12], ['Maximo status', 14], ['Tracker', 9], ['Supervisor', 22], ['Zone', 7], ['Area', 16], ['Location', 40], ['Service type', 12], ['Reported', 12], ['Summary', 44], ['Email PDF in portal', 18]].map(function (c) { return { header: c[0], width: c[1] }; });
+      var cnt = {};
+      L.forEach(function (o) {
+        var e = ext[o.id], m = st(o); cnt[m] = (cnt[m] || 0) + 1;
+        ws.addRow([isNaN(+o.id) ? o.id : +o.id, o.wo ? (isNaN(+o.wo) ? o.wo : +o.wo) : '', m, o.st === 'O' ? 'Open' : 'Closed', H().labSup ? H().labSup(o) || o.sup || '' : (o.sup || ''), o.fz || '', o.area || '', String(o.locd || '').replace(/_/g, ' · '), o.svc || o.tr || '', o.rd ? H().dstr(+o.rd) : '', o.sum || '',
+          e ? (e.rv_status === 'returned' ? 'Uploaded – returned' : 'Uploaded – waiting review') : '']);
+      });
+      hd(ws, 12);
+      var s2 = wb.addWorksheet('By Maximo status'); s2.columns = [{ header: 'Maximo status', width: 16 }, { header: 'SRs without report', width: 18 }];
+      RV_MXST.forEach(function (m) { if (cnt[m]) s2.addRow([m, cnt[m]]); }); s2.addRow(['Total', L.length]); s2.lastRow.font = { bold: true }; hd(s2, 2);
+      var buf = await wb.xlsx.writeBuffer();
+      await H().saveFile('SRs_without_dashboard_report_' + svcDubaiDay() + '.xlsx', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      setMsg('rvSt0', L.length + ' SR(s) exported.', 'ok');
+    } catch (e) { setMsg('rvSt0', e.message || String(e), 'err'); }
+    btn.disabled = false; btn.textContent = old;
+  }
+  // admin only: the SRs whose service report came by email (the portal keeps the numbers and the received time)
+  async function rvEmailXlsx(btn) {
+    if (!profile || profile.role !== 'admin') return;
+    var old = btn.textContent; btn.disabled = true; btn.textContent = 'Building…';
+    try {
+      var reps = (RAWC && RAWC.reports) || null;
+      if (!reps) { reps = []; for (var f = 0; ; f += 1000) { var q = await sb.from('sr_reports').select('sr,src,at').order('sr').range(f, f + 999); if (q.error) throw q.error; reps = reps.concat(q.data || []); if ((q.data || []).length < 1000) break; } }
+      var L = reps.filter(function (x) { return x.src !== 'app'; }).sort(function (a, b) { return String(b.at || '') < String(a.at || '') ? -1 : 1; });
+      if (!L.length) throw new Error('No reports received by email are kept in the portal.');
+      var dash = {}; for (var g = 0; ; g += 1000) { var r = await sb.from('svc_reports').select('sr,status,rv_status').order('sr').range(g, g + 999); if (r.error) break; (r.data || []).forEach(function (x) { dash[x.sr] = x; }); if ((r.data || []).length < 1000) break; }
+      var ext = RV.last || {}, src = { email: 'Email (Outlook sync)', excel: 'Excel', paste: 'Pasted' };
+      await svcLib('xl', function () { return !!window.ExcelJS; });
+      var wb = new window.ExcelJS.Workbook(); wb.creator = 'DM Maintenance Portal';
+      var ws = wb.addWorksheet('Reports by email', { views: [{ state: 'frozen', ySplit: 1 }] });
+      ws.columns = [['SR', 10], ['Email received', 17], ['Source', 16], ['Work order', 12], ['Maximo status', 14], ['Tracker', 13], ['Supervisor', 22], ['Zone', 7], ['Area', 16], ['Location', 40], ['Reported', 12], ['Summary', 44], ['Dashboard report', 16], ['Engineer review', 15], ['Email PDF in portal', 22]].map(function (c) { return { header: c[0], width: c[1] }; });
+      L.forEach(function (x) {
+        var o = rvTrk(x.sr), d = dash[x.sr], e = ext[x.sr];
+        ws.addRow([isNaN(+x.sr) ? x.sr : +x.sr, x.at ? dmDxb(x.at) : '', src[x.src] || x.src || '', o && o.wo ? (isNaN(+o.wo) ? o.wo : +o.wo) : '', o ? String(o.mx || '').trim().toUpperCase() : '', !o ? 'Not in tracker' : o.st === 'O' ? 'Open' : 'Closed',
+          o ? (H().labSup ? H().labSup(o) || o.sup || '' : o.sup || '') : '', o ? o.fz || '' : '', o ? o.area || '' : '', o ? String(o.locd || '').replace(/_/g, ' · ') : '', o && o.rd ? H().dstr(+o.rd) : '', o ? o.sum || '' : '',
+          d ? d.status : 'Not on dashboard', d && d.status === 'signed' ? (d.rv_status || '') : '', e ? 'Uploaded – ' + (e.rv_status === 'approved' ? 'approved' : e.rv_status === 'returned' ? 'returned' : 'waiting review') : '']);
+      });
+      ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3A5F' } }; ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 15 } };
+      var buf = await wb.xlsx.writeBuffer();
+      await H().saveFile('Reports_received_by_email_' + svcDubaiDay() + '.xlsx', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      setMsg('rvSt0', L.length + ' report number(s) exported.', 'ok');
+    } catch (e) { setMsg('rvSt0', e.message || String(e), 'err'); }
+    btn.disabled = false; btn.textContent = old;
   }
   // the SR number: file name first, otherwise the text of the PDF
   function rvSrFromName(n) { n = String(n || '').replace(/\.pdf$/i, ''); var m = n.match(/S\.?R\.?[\s_\-#:.]*(?:No\.?[\s_\-#:.]*)?(\d{3,9})(?![0-9])/i); if (m) return m[1]; var all = n.match(/\d+/g) || []; all = all.filter(function (x) { return x.length >= 3 && x.length <= 9; }); return (n.match(/\d+/g) || []).length === 1 && all.length === 1 ? all[0] : ''; }
@@ -4621,7 +4688,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   function rvStart(kind) {
     var Q = [];
     if (kind !== 'ext') RV.svc.slice().sort(function (a, b) { return String(a.signed_at) < String(b.signed_at) ? -1 : 1; }).forEach(function (r) { Q.push({ k: 'svc', r: r, at: r.signed_at }); });
-    if (kind !== 'svc') RV.ext.filter(function (x) { return x.rv_status === 'pending'; }).forEach(function (x) { Q.push({ k: 'ext', r: x, at: x.up_at }); });
+    if (kind !== 'svc') RV.ext.filter(function (x) { return x.rv_status === 'pending' && rvExtUse(x); }).forEach(function (x) { Q.push({ k: 'ext', r: x, at: x.up_at }); });
     if (!kind) Q.sort(function (a, b) { return String(a.at) < String(b.at) ? -1 : 1; });
     if (!Q.length) return;
     var ov = document.createElement('div'); ov.className = 'ppo-ov'; document.body.appendChild(ov);
@@ -8069,7 +8136,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   window.DMApp = {
     start: function (raw, ctx) { RAW = raw; CFG = initCfg(raw); ROLE = ctx.role; PERMS = ctx.perms; USER = ctx.user; STORE = !!ctx.store; boot(); },
-    h: { fmt: fmt, dstr: dstr, iso: iso, esc: esc, panel: panel, section: section, setSt: setSt, toast: toast, readWorkbook: readWorkbook, count: count, pct: pct, fp: fp,
+    h: { labSup: function (o) { try { return labSup(o); } catch (e) { return ''; } }, fmt: fmt, dstr: dstr, iso: iso, esc: esc, panel: panel, section: section, setSt: setSt, toast: toast, readWorkbook: readWorkbook, count: count, pct: pct, fp: fp,
       tabs: function () { return TABS; }, supNames: function () { var m = Object.assign({}, RM_CIVIL_DEF, (RMCFG && RMCFG.civil) || {}), n = {}; Object.keys(m).forEach(function (z) { if (m[z]) n[m[z]] = 1; }); CM.forEach(function (o) { if (o.st === 'O' && srKind(o) === 'MEP' && o.sup) n[o.sup] = 1; }); return Object.keys(n).sort(); }, cm: function () { return CM; }, cut: function () { return CUT; }, snapDetail: snapDetail, raw: function () { return RAW; }, cfg: function () { return CFG; }, render: function () { render(); }, clone: clone, saveFile: saveFile, kind: function (o) { return srKind(o); }, owner: function (o) { return labSup(o); } }
   };
   if (!CLOUD) { if (typeof Chart === 'undefined') { window.addEventListener('load', boot); } else boot(); }
