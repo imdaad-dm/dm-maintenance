@@ -3352,7 +3352,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.69';
+  var DM_VER = 'v4.70';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -4493,7 +4493,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
 
   /* ===================== v4.62 Engineer review of CM service reports (portal + PDFs from email) ===================== */
   var RV = { el: null, svc: [], ext: [], stats: null, f: { st: 'pending' }, sel: {}, pend: null, kind: '' };
-  function rvEng() { return !!profile && !VIEW && (profile.role === 'admin' || (profile.role === 'imdaad_engineer' && !profile.role_raw)); }
+  function rvEng() { return !!profile && !VIEW && (profile.role === 'admin' || profile.role === 'operator' || (profile.role === 'imdaad_engineer' && !profile.role_raw)); }
   function rvSee() { return !!profile && (profile.role === 'admin' || profile.role === 'operator' || (profile.role === 'imdaad_engineer' && !profile.role_raw)); }
   function rvOpGate() { return !!profile && profile.role === 'operator'; }   // the CAFM operator works only with approved reports
   async function rvRpcAll(fn, args) { var out = []; for (var f = 0; ; f += 1000) { var r = await sb.rpc(fn, args || {}).range(f, f + 999); if (r.error) throw r.error; out = out.concat(r.data || []); if ((r.data || []).length < 1000) break; } return out; }
