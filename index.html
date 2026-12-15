@@ -3362,7 +3362,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.74';
+  var DM_VER = 'v4.75';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -4702,6 +4702,27 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     return { data: d, pics: pics };
   }
 
+  // v4.75: show the PDF ourselves (pages drawn as pictures) instead of the browser's PDF viewer, which some company
+  // set-ups block inside the page. Also checks that what arrived really is a PDF.
+  async function rvPdfCheck(blob) {
+    var h = new Uint8Array(await blob.slice(0, 1024).arrayBuffer()), t = ''; for (var i = 0; i < h.length; i++) t += String.fromCharCode(h[i]);
+    if (t.indexOf('%PDF-') < 0) throw new Error('The file that arrived is not a PDF (' + (blob.type || 'unknown type') + ', ' + blob.size + ' bytes). The company network or security software probably changed or blocked it. Open it on another network, or ask IT to allow evxjxosysatoyqrlmwdt.supabase.co.');
+  }
+  async function rvPdfRender(blob, box) {
+    if (window.DM_LOCAL_LIBS) throw new Error('no pdf reader');
+    if (!window.pdfjsLib) await svcLib('pdfjs', function () { return !!window.pdfjsLib; });
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    var doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise, wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-direction:column;gap:10px;align-items:center'; box.innerHTML = ''; box.appendChild(wrap);
+    var W = Math.max(320, box.clientWidth - 24), dpr = Math.min(2, window.devicePixelRatio || 1);
+    for (var n = 1; n <= Math.min(doc.numPages, 8); n++) {
+      var pg = await doc.getPage(n), v0 = pg.getViewport({ scale: 1 }), sc = Math.min(2.2, W / v0.width), v = pg.getViewport({ scale: sc * dpr }), c = document.createElement('canvas');
+      c.width = Math.round(v.width); c.height = Math.round(v.height); c.style.cssText = 'width:' + Math.round(v.width / dpr) + 'px;max-width:100%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)';
+      c.setAttribute('aria-label', 'Page ' + n); wrap.appendChild(c);
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise;
+    }
+    try { doc.destroy(); } catch (e) { }
+  }
   async function rvPicBlob(o) {   // pdf.js picture -> JPEG (max 1600 px)
     var w = o.width, h = o.height, k = Math.min(1, 1600 / Math.max(w, h)), src;
     if (o.bitmap) src = o.bitmap;
@@ -4779,7 +4800,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     ov.innerHTML = '<div class="ppo-box" style="width:min(1000px,100%);height:92vh;display:flex;flex-direction:column"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>SR ' + esc(x.sr) + ' · ' + esc(x.fname || '') + '</b><span><a class="btn xs" id="rvNt" target="_blank" rel="noopener">Open in new tab</a> <button class="btn xs" data-x="1" aria-label="Close">✕</button></span></div><div style="flex:1;margin-top:8px" id="rvFr"><div class="notice">Loading…</div></div></div>';
     document.body.appendChild(ov); var url = null;
     var close = function () { ov.remove(); if (url) URL.revokeObjectURL(url); }; ov.querySelector('[data-x]').onclick = close; ov.onclick = function (e) { if (e.target === ov) close(); };
-    try { url = URL.createObjectURL(await rvPdfBlob(x.path)); ov.querySelector('#rvFr').innerHTML = '<iframe title="PDF" src="' + url + '" style="width:100%;height:100%;border:0"></iframe>'; ov.querySelector('#rvNt').href = url; }
+    try {
+      var bl = await rvPdfBlob(x.path); await rvPdfCheck(bl); url = URL.createObjectURL(bl); ov.querySelector('#rvNt').href = url;
+      var fr = ov.querySelector('#rvFr'); fr.style.overflow = 'auto'; fr.style.background = '#e9edf3';
+      try { await rvPdfRender(bl, fr); } catch (e2) { fr.innerHTML = '<iframe title="PDF" src="' + url + '" style="width:100%;height:100%;border:0"></iframe>'; }
+    }
     catch (e) { ov.querySelector('#rvFr').innerHTML = '<div class="notice">' + esc(e.message || e) + '</div>'; }
   }
   // ---------- the review screen: one report at a time
@@ -4843,8 +4868,9 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
           body.innerHTML = '<style>' + SVP_CSS + '</style><div class="rv-zm" style="zoom:' + z.toFixed(3) + ';display:flex;flex-direction:column;gap:10px;align-items:center">' + svcPdfHTML(r, u).join('') + '</div>';
           ov.querySelector('#rvPdf').onclick = async function () { this.disabled = true; try { svcSave(await svcPdf(r), String(r.sr) + '.pdf'); } catch (e) { setMsg('rvSt3', e.message || String(e), 'err'); } this.disabled = false; };
         } else {
-          q.blob = await rvPdfBlob(r.path); url = URL.createObjectURL(q.blob); if (cur !== q) return;
-          body.innerHTML = '<iframe title="PDF of SR ' + esc(r.sr) + '" src="' + url + '" style="width:100%;height:100%;border:0;background:#fff"></iframe>'; ov.querySelector('#rvNt').href = url;
+          q.blob = await rvPdfBlob(r.path); if (cur !== q) return;
+          await rvPdfCheck(q.blob); url = URL.createObjectURL(q.blob); ov.querySelector('#rvNt').href = url;
+          try { await rvPdfRender(q.blob, body); } catch (e2) { if (cur !== q) return; body.innerHTML = '<iframe title="PDF of SR ' + esc(r.sr) + '" src="' + url + '" style="width:100%;height:100%;border:0;background:#fff"></iframe>'; }
         }
       } catch (e) { body.innerHTML = '<div class="notice">Could not show the report: ' + esc(e.message || e) + '</div>'; if (q.k === 'ext') rvPdfUrl(r.path).then(function (u) { var a = ov.querySelector('#rvNt'); if (u && a && cur === q) a.href = u; }, function () { }); }
       var decide = async function (ok, note) {
