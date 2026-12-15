@@ -3362,7 +3362,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.75';
+  var DM_VER = 'v4.76';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -4753,6 +4753,26 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     try { doc.destroy(); } catch (e) { }
     return { data: d, photos: ph };
   }
+  // v4.76: at upload, turn the PDF into page images + read its data/photos, so nothing needs the PDF file again
+  async function rvPdfIngest(file, sr, say) {
+    if (window.DM_LOCAL_LIBS) return { pages: [], pre: null };
+    if (!window.pdfjsLib) await svcLib('pdfjs', function () { return !!window.pdfjsLib; });
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    var doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, pages = [], np = Math.min(doc.numPages, 12);
+    for (var n = 1; n <= np; n++) {
+      say('Preparing page ' + n + ' of ' + np + '…');
+      try {
+        var pg = await doc.getPage(n), v0 = pg.getViewport({ scale: 1 }), sc = Math.min(2, 1500 / v0.width), v = pg.getViewport({ scale: sc }), c = document.createElement('canvas');
+        c.width = Math.round(v.width); c.height = Math.round(v.height); var cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+        await pg.render({ canvasContext: cx, viewport: v }).promise;
+        var blob = await new Promise(function (res, rej) { c.toBlob(function (b) { b ? res(b) : rej(new Error('page')); }, 'image/jpeg', 0.78); });
+        var up = await phPost('a=pdfpage&sr=' + encodeURIComponent(sr) + '&i=' + n, blob, 'image/jpeg'); pages.push(up.path);
+      } catch (e) { }
+    }
+    try { doc.destroy(); } catch (e) { }
+    var pre = null; try { pre = await rvPdfDraft(file, sr, say); } catch (e) { }   // data + before/after photos, read from the same file
+    return { pages: pages, pre: pre };
+  }
   // the SR number: file name first, otherwise the text of the PDF
   function rvSrFromName(n) { n = String(n || '').replace(/\.pdf$/i, ''); var m = n.match(/S\.?R\.?[\s_\-#:.]*(?:No\.?[\s_\-#:.]*)?(\d{3,9})(?![0-9])/i); if (m) return m[1]; var all = n.match(/\d+/g) || []; all = all.filter(function (x) { return x.length >= 3 && x.length <= 9; }); return (n.match(/\d+/g) || []).length === 1 && all.length === 1 ? all[0] : ''; }
   async function rvSrFromText(file) {
@@ -4788,7 +4808,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       var b = this, ok = P.filter(function (x) { return /^\d{3,12}$/.test(x.sr); }), items = [], bad = 0; b.disabled = true;
       for (var i = 0; i < ok.length; i++) {
         setMsg('rvSt1', 'Uploading ' + (i + 1) + ' of ' + ok.length + '…');
-        try { var up = await phPost('a=pdfup&sr=' + encodeURIComponent(ok[i].sr), ok[i].file, 'application/pdf'); items.push({ sr: ok[i].sr, path: up.path, fname: ok[i].file.name }); } catch (e) { bad++; }
+        try {
+          var up = await phPost('a=pdfup&sr=' + encodeURIComponent(ok[i].sr), ok[i].file, 'application/pdf');
+          var ing = { pages: [], pre: null }; try { ing = await rvPdfIngest(ok[i].file, ok[i].sr, function (t) { setMsg('rvSt1', '(' + (i + 1) + '/' + ok.length + ') ' + t); }); } catch (e) { }
+          items.push({ sr: ok[i].sr, path: up.path, fname: ok[i].file.name, pages: ing.pages, pre_data: ing.pre && ing.pre.data, pre_photos: ing.pre && ing.pre.photos });
+        } catch (e) { bad++; }
       }
       try { for (var k = 0; k < items.length; k += 100) { var r = await sb.rpc('ext_add', { p_items: items.slice(k, k + 100) }); if (r.error) throw r.error; } }
       catch (e) { b.disabled = false; return setMsg('rvSt1', 'Not saved: ' + (e.message || e), 'err'); }
@@ -4801,9 +4825,15 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     document.body.appendChild(ov); var url = null;
     var close = function () { ov.remove(); if (url) URL.revokeObjectURL(url); }; ov.querySelector('[data-x]').onclick = close; ov.onclick = function (e) { if (e.target === ov) close(); };
     try {
-      var bl = await rvPdfBlob(x.path); await rvPdfCheck(bl); url = URL.createObjectURL(bl); ov.querySelector('#rvNt').href = url;
       var fr = ov.querySelector('#rvFr'); fr.style.overflow = 'auto'; fr.style.background = '#e9edf3';
-      try { await rvPdfRender(bl, fr); } catch (e2) { fr.innerHTML = '<iframe title="PDF" src="' + url + '" style="width:100%;height:100%;border:0"></iframe>'; }
+      if ((x.pages || []).length) {   // page images
+        var pu = await photoUrls(x.pages);
+        fr.innerHTML = '<div style="display:flex;flex-direction:column;gap:10px;align-items:center;padding:6px">' + x.pages.map(function (p, i) { return '<img alt="Page ' + (i + 1) + '" src="' + (pu[p] || '') + '" style="width:100%;max-width:840px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)">'; }).join('') + '</div>';
+        rvPdfUrl(x.path).then(function (u) { if (u) ov.querySelector('#rvNt').href = u; }, function () { });
+      } else {
+        var bl = await rvPdfBlob(x.path); await rvPdfCheck(bl); url = URL.createObjectURL(bl); ov.querySelector('#rvNt').href = url;
+        try { await rvPdfRender(bl, fr); } catch (e2) { fr.innerHTML = '<iframe title="PDF" src="' + url + '" style="width:100%;height:100%;border:0"></iframe>'; }
+      }
     }
     catch (e) { ov.querySelector('#rvFr').innerHTML = '<div class="notice">' + esc(e.message || e) + '</div>'; }
   }
@@ -4867,6 +4897,10 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
           var w = body.clientWidth - 16, z = Math.min(RV.full ? 1.6 : 1, w / 794);
           body.innerHTML = '<style>' + SVP_CSS + '</style><div class="rv-zm" style="zoom:' + z.toFixed(3) + ';display:flex;flex-direction:column;gap:10px;align-items:center">' + svcPdfHTML(r, u).join('') + '</div>';
           ov.querySelector('#rvPdf').onclick = async function () { this.disabled = true; try { svcSave(await svcPdf(r), String(r.sr) + '.pdf'); } catch (e) { setMsg('rvSt3', e.message || String(e), 'err'); } this.disabled = false; };
+        } else if ((r.pages || []).length) {   // page images (pass company networks that block PDF files)
+          var pu = await photoUrls(r.pages); if (cur !== q) return;
+          body.innerHTML = '<div style="display:flex;flex-direction:column;gap:10px;align-items:center;padding:4px">' + r.pages.map(function (p, i) { return '<img alt="Page ' + (i + 1) + '" src="' + (pu[p] || '') + '" style="width:100%;max-width:' + (RV.full ? 1100 : 840) + 'px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)">'; }).join('') + '</div>';
+          rvPdfUrl(r.path).then(function (u) { var a = ov.querySelector('#rvNt'); if (u && a && cur === q) a.href = u; }, function () { });
         } else {
           q.blob = await rvPdfBlob(r.path); if (cur !== q) return;
           await rvPdfCheck(q.blob); url = URL.createObjectURL(q.blob); ov.querySelector('#rvNt').href = url;
@@ -4875,10 +4909,9 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       } catch (e) { body.innerHTML = '<div class="notice">Could not show the report: ' + esc(e.message || e) + '</div>'; if (q.k === 'ext') rvPdfUrl(r.path).then(function (u) { var a = ov.querySelector('#rvNt'); if (u && a && cur === q) a.href = u; }, function () { }); }
       var decide = async function (ok, note) {
         busy = true; setMsg('rvSt3', 'Saving…');
-        var res, pre = null;
-        if (q.k === 'ext' && !ok && q.blob) { try { pre = await rvPdfDraft(q.blob, r.sr, function (t) { setMsg('rvSt3', t); }); } catch (e) { pre = null; } }
-        if (pre) { res = await sb.rpc('ext_return_draft', { p_id: r.id, p_note: note, p_data: pre.data, p_photos: pre.photos }); if (res.error && /ext_return_draft|schema cache/i.test(res.error.message || '')) pre = null; }
-        if (!pre) res = q.k === 'svc' ? await sb.rpc('rv_svc_decide', { p_sr: r.sr, p_ok: ok, p_note: note || null }) : await sb.rpc('ext_decide', { p_id: r.id, p_ok: ok, p_note: note || null });
+        var res, used = false;   // email PDF returned: the data/photos read at upload are on the server -> a draft, no PDF download needed
+        if (q.k === 'ext' && !ok) { res = await sb.rpc('ext_return_draft', { p_id: r.id, p_note: note }); used = !(res.error && /ext_return_draft|schema cache|does not exist/i.test(res.error.message || '')); }
+        if (!used) res = q.k === 'svc' ? await sb.rpc('rv_svc_decide', { p_sr: r.sr, p_ok: ok, p_note: note || null }) : await sb.rpc('ext_decide', { p_id: r.id, p_ok: ok, p_note: note || null });
         busy = false;
         if (res.error) { if (/already reviewed|another engineer/i.test(res.error.message || '')) next(); else setMsg('rvSt3', res.error.message, 'err'); return; }
         if (ok) { undo.push({ k: q.k, key: String(q.k === 'svc' ? r.sr : r.id), sr: r.sr }); if (undo.length > 20) undo.shift(); }
