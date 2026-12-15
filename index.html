@@ -3280,24 +3280,29 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     $('#svoMxOn').onclick = function () { mark(true); }; $('#svoMxOff').onclick = function () { mark(false); };
   }
   function svcSave(blob, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
-  // fetch a photo for a PDF. On the office network (tunnel mode), programmatic fetch to Supabase is blocked,
-  // so the bytes go through the tunnel function (same as all other data). Falls back to a direct fetch.
-  async function dmImgFetch(u) {
-    if (window.DM_TUNNEL && typeof _fetch === 'function') {
-      try {
-        var base = String(CONF.url).replace(/\/$/, '');
-        if (u.indexOf(base + '/') === 0) {
-          var meta = JSON.stringify({ m: 'GET', u: u.slice(base.length), h: {} }) + '\n';
-          var tr = await _fetch(base + '/functions/v1/tunnel', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: new Blob([meta]), cache: 'no-store' });
-          if (tr.ok) return tr;
-        }
-      } catch (e) { }
-    }
-    return await fetch(u);
+  // photo -> data URL for a PDF. Primary way: load it in an <img> (the passive way the office network allows, like
+  // the dashboard photos) then read it through a canvas — no programmatic fetch. Falls back to fetch, then the tunnel.
+  function dmImgToData(url) {
+    return new Promise(function (res) {
+      if (!url) return res('');
+      var img = new Image(); img.crossOrigin = 'anonymous'; var done = false, t = setTimeout(function () { if (!done) { done = true; res(''); } }, 20000);
+      img.onload = function () { if (done) return; done = true; clearTimeout(t); try { var c = document.createElement('canvas'); c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height; c.getContext('2d').drawImage(img, 0, 0); res(c.toDataURL('image/jpeg', 0.85)); } catch (e) { res(''); } };
+      img.onerror = function () { if (done) return; done = true; clearTimeout(t); res(''); };
+      img.src = url;
+    });
+  }
+  async function dmFetchData(u) {   // fallback: fetch (through the tunnel on the office network), then to a data URL
+    try {
+      var r;
+      if (window.DM_TUNNEL && typeof _fetch === 'function') { var base = String(CONF.url).replace(/\/$/, ''); if (u.indexOf(base + '/') === 0) { var meta = JSON.stringify({ m: 'GET', u: u.slice(base.length), h: {} }) + '\n'; r = await _fetch(base + '/functions/v1/tunnel', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: new Blob([meta]), cache: 'no-store' }); } }
+      if (!r || !r.ok) r = await fetch(u);
+      if (!r.ok) return ''; var b = await r.blob();
+      return await new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = function () { res(''); }; fr.readAsDataURL(b); });
+    } catch (e) { return ''; }
   }
   async function svcDataUrls(paths) {
     paths = paths.filter(Boolean); var u = paths.length ? await photoUrls(paths) : {}, out = {};
-    await Promise.all(paths.map(async function (p) { try { var r = await dmImgFetch(u[p]); if (!r.ok) return; var b = await r.blob(); out[p] = await new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.readAsDataURL(b); }); } catch (e) { } }));
+    await Promise.all(paths.map(async function (p) { try { var d = await dmImgToData(u[p]); if (!d) d = await dmFetchData(u[p]); if (d) out[p] = d; } catch (e) { } }));
     return out;
   }
   function svcSupSig(r) { return r.sup_sig || (SVO.sig && SVO.sig[r.uid]) || null; }
@@ -3377,7 +3382,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.79';
+  var DM_VER = 'v4.80';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -8152,22 +8157,33 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   function colLetter(n) { var s = ''; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
   function cellText(v) { if (v == null) return ''; if (typeof v === 'object') { if (v.richText) return v.richText.map(function (t) { return t.text; }).join(''); if (v.text != null) return String(v.text); if (v.result != null) return String(v.result); if (v instanceof Date) return ''; return ''; } return String(v); }
+  // Read with SheetJS (XLSX): it handles files whose XML uses prefixed namespaces (x:workbook), which ExcelJS cannot parse.
   async function checkRead(file) {
-    if (typeof ExcelJS === 'undefined') await loadScript(CDN.exceljs);
-    var buf = await file.arrayBuffer(), wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf);
-    var ids = CM_ALL_BY_ID(), sheets = [], rows = [];
-    wb.eachSheet(function (ws) {
-      var cnt = {}, any = {};
-      ws.eachRow({ includeEmpty: false }, function (row, r) { row.eachCell({ includeEmpty: false }, function (c, k) { var t = cellText(c.value).trim().replace(/\.0$/, ''); if (/^(SR\s*#?\s*)?\d{3,9}$/i.test(t)) { t = t.replace(/\D/g, ''); any[k] = (any[k] || 0) + 1; if (ids[t]) cnt[k] = (cnt[k] || 0) + 1; } }); });
-      var best = null; Object.keys(cnt).forEach(function (k) { if (!best || cnt[k] > cnt[best]) best = k; });
-      if (!best) { Object.keys(any).forEach(function (k) { var c0 = 0; ws.getRow(1); if (!best || any[k] > any[best]) best = k; }); if (best && any[best] < 3) best = null; }
-      if (!best) return;
+    if (typeof XLSX === 'undefined') await loadScript(CDN.xlsx);
+    var buf = await file.arrayBuffer(), wb = XLSX.read(buf, { type: 'array' });
+    var ids = CM_ALL_BY_ID(), sheets = [], rows = [], srRx = /^(SR\s*#?\s*)?\d{3,9}$/i;
+    var valOf = function (cell) { return cell == null ? '' : String(cell.w != null ? cell.w : cell.v == null ? '' : cell.v).trim().replace(/\.0$/, ''); };
+    wb.SheetNames.forEach(function (name) {
+      var ws = wb.Sheets[name]; if (!ws || !ws['!ref']) return;
+      var rng = XLSX.utils.decode_range(ws['!ref']), cnt = {}, any = {}, lastCol = rng.s.c;
+      for (var r = rng.s.r; r <= rng.e.r; r++) {
+        for (var c = rng.s.c; c <= rng.e.c; c++) {
+          var t = valOf(ws[XLSX.utils.encode_cell({ r: r, c: c })]); if (!t) continue; if (c > lastCol) lastCol = c;
+          if (srRx.test(t)) { var id = t.replace(/\D/g, ''); any[c] = (any[c] || 0) + 1; if (ids[id]) cnt[c] = (cnt[c] || 0) + 1; }
+        }
+      }
+      var best = null; Object.keys(cnt).forEach(function (k) { if (best == null || cnt[k] > cnt[best]) best = k; });
+      if (best == null) { Object.keys(any).forEach(function (k) { if (best == null || any[k] > any[best]) best = k; }); if (best != null && any[best] < 3) best = null; }
+      if (best == null) return;
       var col = +best, first = null, list = [];
-      ws.eachRow({ includeEmpty: false }, function (row, r) { var t = cellText(row.getCell(col).value).trim().replace(/\.0$/, ''); if (/^(SR\s*#?\s*)?\d{3,9}$/i.test(t)) { t = t.replace(/\D/g, ''); if (first == null) first = r; list.push({ r: r, sr: t }); } });
-      var hdr = first > 1 ? first - 1 : null, last = 0;
-      ws.eachRow({ includeEmpty: false }, function (row) { row.eachCell({ includeEmpty: false }, function (c, k) { if (k > last) last = k; }); });
-      sheets.push({ name: ws.name, id: ws.id, col: col, colL: colLetter(col), hdr: hdr, last: last });
-      list.forEach(function (x) { var inf = chkInfo(x.sr); rows.push(Object.assign({ sheet: ws.name, sheetId: ws.id, r: x.r, sr: x.sr }, inf)); });
+      for (var r2 = rng.s.r; r2 <= rng.e.r; r2++) {
+        var t2 = valOf(ws[XLSX.utils.encode_cell({ r: r2, c: col })]); if (!srRx.test(t2)) continue;
+        if (first == null) first = r2 + 1; list.push({ r: r2 + 1, sr: t2.replace(/\D/g, '') });
+      }
+      if (!list.length) return;
+      var hdr = first > 1 ? first - 1 : null;
+      sheets.push({ name: name, id: name, col: col + 1, colL: colLetter(col + 1), hdr: hdr, last: lastCol + 1 });
+      list.forEach(function (x) { var inf = chkInfo(x.sr); rows.push(Object.assign({ sheet: name, sheetId: name, r: x.r, sr: x.sr }, inf)); });
     });
     if (!rows.length) throw new Error('No SR numbers found in this file.');
     CHK = { name: file.name, buf: buf, sheets: sheets, rows: rows };
@@ -8178,6 +8194,9 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       if (typeof ExcelJS === 'undefined') await loadScript(CDN.exceljs);
       var wb = new ExcelJS.Workbook(), base = CHK.name.replace(/\.[^.]+$/, '');
       var GOLD = 'FFC09A52', NAVY = 'FF1C3B67', thin = { style: 'thin', color: { argb: 'FFBFC7D5' } }, box = { top: thin, left: thin, bottom: thin, right: thin };
+      // the styled option re-opens the original file; some files (prefixed-namespace XML) cannot be re-opened, so fall back to a plain file
+      var fellBack = false;
+      if (!simple) { try { await wb.xlsx.load(CHK.buf); } catch (e) { simple = true; fellBack = true; wb = new ExcelJS.Workbook(); } }
       if (simple) {
         var ws = wb.addWorksheet('SR status', { views: [{ state: 'frozen', ySplit: 1 }] });
         var hd = ['Sheet', 'Row', 'SR', 'Summary (tracker)'].concat(CHK_COLS);
@@ -8186,7 +8205,6 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         [14, 6, 10, 50, 16, 12, 16, 30, 40, 40].forEach(function (w, i) { ws.getColumn(i + 1).width = w; });
         ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: hd.length } };
       } else {
-        await wb.xlsx.load(CHK.buf);
         CHK.sheets.forEach(function (sh) {
           var ws = wb.getWorksheet(sh.id) || wb.getWorksheet(sh.name); if (!ws) return;
           var c0 = sh.last + 1, hdrRow = sh.hdr;
@@ -8200,7 +8218,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
       var out = await wb.xlsx.writeBuffer();
       await saveFile(base + (simple ? '_SR_status' : '_with_Maximo_status') + '_' + iso(CUT) + '.xlsx', new Blob([out]));
-      setSt('stChkDl', 'Downloaded.', 'ok');
+      setSt('stChkDl', fellBack ? 'Downloaded. (This file could not be edited in place, so a plain status file was made instead.)' : 'Downloaded.', 'ok');
     } catch (e) { setSt('stChkDl', 'Could not build the file: ' + (e.message || e), 'err'); }
     btn.disabled = false; btn.textContent = old;
   }
