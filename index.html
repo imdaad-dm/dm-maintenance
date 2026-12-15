@@ -3280,9 +3280,24 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     $('#svoMxOn').onclick = function () { mark(true); }; $('#svoMxOff').onclick = function () { mark(false); };
   }
   function svcSave(blob, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+  // fetch a photo for a PDF. On the office network (tunnel mode), programmatic fetch to Supabase is blocked,
+  // so the bytes go through the tunnel function (same as all other data). Falls back to a direct fetch.
+  async function dmImgFetch(u) {
+    if (window.DM_TUNNEL && typeof _fetch === 'function') {
+      try {
+        var base = String(CONF.url).replace(/\/$/, '');
+        if (u.indexOf(base + '/') === 0) {
+          var meta = JSON.stringify({ m: 'GET', u: u.slice(base.length), h: {} }) + '\n';
+          var tr = await _fetch(base + '/functions/v1/tunnel', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: new Blob([meta]), cache: 'no-store' });
+          if (tr.ok) return tr;
+        }
+      } catch (e) { }
+    }
+    return await fetch(u);
+  }
   async function svcDataUrls(paths) {
     paths = paths.filter(Boolean); var u = paths.length ? await photoUrls(paths) : {}, out = {};
-    await Promise.all(paths.map(async function (p) { try { var r = await fetch(u[p]); if (!r.ok) return; var b = await r.blob(); out[p] = await new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.readAsDataURL(b); }); } catch (e) { } }));
+    await Promise.all(paths.map(async function (p) { try { var r = await dmImgFetch(u[p]); if (!r.ok) return; var b = await r.blob(); out[p] = await new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.readAsDataURL(b); }); } catch (e) { } }));
     return out;
   }
   function svcSupSig(r) { return r.sup_sig || (SVO.sig && SVO.sig[r.uid]) || null; }
@@ -3362,7 +3377,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.78';
+  var DM_VER = 'v4.79';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
