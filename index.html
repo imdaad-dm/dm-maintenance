@@ -3361,7 +3361,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.71';
+  var DM_VER = 'v4.72';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -4506,11 +4506,21 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   function rvSee() { return !!profile && (profile.role === 'admin' || profile.role === 'operator' || (profile.role === 'imdaad_engineer' && !profile.role_raw)); }
   function rvOpGate() { return !!profile && profile.role === 'operator'; }   // the CAFM operator works only with approved reports
   async function rvRpcAll(fn, args) { var out = []; for (var f = 0; ; f += 1000) { var r = await sb.rpc(fn, args || {}).range(f, f + 999); if (r.error) throw r.error; out = out.concat(r.data || []); if ((r.data || []).length < 1000) break; } return out; }
+  // email PDF: a signed link (plain download, like the photos); if that fails, the signed-in download
+  async function rvPdfUrl(path) { var u = await photoUrls([path]); return u[path] || ''; }
   async function rvPdfBlob(path) {
-    var s = await sb.auth.getSession(), t = s && s.data && s.data.session && s.data.session.access_token;
-    var r = await fetch(phFn() + '?a=pdfget&p=' + encodeURIComponent(path), { headers: { Authorization: 'Bearer ' + t, apikey: CONF.key } });
-    if (!r.ok) { var j = {}; try { j = await r.json(); } catch (e) { } throw new Error(j.error || ('PDF not available (' + r.status + ')')); }
-    return await r.blob();
+    var why = '';
+    for (var k = 0; k < 2; k++) {
+      try { var su = await rvPdfUrl(path); if (su) { var r0 = await fetch(su); if (r0.ok) return await r0.blob(); why = 'link ' + r0.status; } else why = 'no link'; } catch (e) { why = e.message || String(e); }
+      try {
+        var s = await sb.auth.getSession(), t = s && s.data && s.data.session && s.data.session.access_token;
+        var r = await fetch(phFn() + '?a=pdfget&p=' + encodeURIComponent(path), { headers: { Authorization: 'Bearer ' + t, apikey: CONF.key } });
+        if (r.ok) return await r.blob();
+        var j = {}; try { j = await r.json(); } catch (e) { } why = j.error || ('server ' + r.status);
+      } catch (e) { why = (e.message || String(e)) + ' (' + why + ')'; }
+      await new Promise(function (res) { setTimeout(res, 800); });
+    }
+    throw new Error('PDF could not be downloaded: ' + why + '. Check that the photos function (index.ts) of update 46 or later is deployed with Verify JWT OFF.');
   }
   var RV_TM = null;
   function rvTrk(sr) { var C = (RAWC && RAWC.cm) || []; if (!RV_TM || RV_TM.n !== C.length) { RV_TM = { n: C.length, m: {} }; C.forEach(function (x) { RV_TM.m[x.id] = x; }); } return RV_TM.m[sr] || null; }
@@ -4835,7 +4845,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
           q.blob = await rvPdfBlob(r.path); url = URL.createObjectURL(q.blob); if (cur !== q) return;
           body.innerHTML = '<iframe title="PDF of SR ' + esc(r.sr) + '" src="' + url + '" style="width:100%;height:100%;border:0;background:#fff"></iframe>'; ov.querySelector('#rvNt').href = url;
         }
-      } catch (e) { body.innerHTML = '<div class="notice">Could not show the report: ' + esc(e.message || e) + '</div>'; }
+      } catch (e) { body.innerHTML = '<div class="notice">Could not show the report: ' + esc(e.message || e) + '</div>'; if (q.k === 'ext') rvPdfUrl(r.path).then(function (u) { var a = ov.querySelector('#rvNt'); if (u && a && cur === q) a.href = u; }, function () { }); }
       var decide = async function (ok, note) {
         busy = true; setMsg('rvSt3', 'Saving…');
         var res, pre = null;
