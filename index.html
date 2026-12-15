@@ -1698,7 +1698,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   function afterShell() {
     saveSnapDetail();
     var pop = $('#acctPop'); if (!pop) return;
-    pop.innerHTML = '<div class="muted" style="font-size:.72rem;margin-bottom:6px">Portal version ' + DM_VER + '</div><div id="apPush" style="font-size:.8rem;min-width:220px;margin-bottom:8px"></div><form id="cpF" style="display:grid;gap:6px;min-width:220px"><label for="cpP" style="font-size:.75rem">New password</label><input id="cpP" type="password" minlength="8" autocomplete="new-password" style="border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:var(--surface)"><button class="btn" type="submit">Change password</button><div class="status" id="cpSt"></div></form><button class="btn" id="soBtn2">Sign out</button>';
+    pop.innerHTML = '<div class="muted" style="font-size:.72rem;margin-bottom:6px">Portal version ' + DM_VER + (TUN ? ' · office-network mode' : '') + '</div><div id="apPush" style="font-size:.8rem;min-width:220px;margin-bottom:8px"></div><form id="cpF" style="display:grid;gap:6px;min-width:220px"><label for="cpP" style="font-size:.75rem">New password</label><input id="cpP" type="password" minlength="8" autocomplete="new-password" style="border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:var(--surface)"><button class="btn" type="submit">Change password</button><div class="status" id="cpSt"></div></form><button class="btn" id="soBtn2">Sign out</button>';
     $('#cpF').onsubmit = async function (e) { e.preventDefault(); var r = await sb.auth.updateUser({ password: $('#cpP').value }); setMsg('cpSt', r.error ? r.error.message : 'Password changed.', r.error ? 'err' : 'ok'); };
     $('#soBtn2').onclick = signOut;
     viewAsButton();
@@ -3361,7 +3361,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.72';
+  var DM_VER = 'v4.73';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -4889,9 +4889,36 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   // signed photo links name the original address; send them through the same route as the portal
   function viaRoute(u) { return CONF.proxy && CONF.direct && CONF.url !== CONF.direct ? String(u).split(String(CONF.direct).replace(/\/$/, '')).join(String(CONF.url).replace(/\/$/, '')) : u; }
 
+  /* ---------- v4.73: networks that block the browser's pre-check (CORS preflight) to supabase.co (office network) ----------
+     The portal checks once at start. If only plain requests get through, every request to Supabase is sent as a plain
+     POST to the Edge Function "tunnel" (same project), which passes it on. On other networks nothing changes. */
+  var TUN = false, _fetch = window.fetch.bind(window);
+  function tunWait(p, ms) { return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timeout')); }, ms); })]); }
+  async function tunnelCheck() {
+    if (window.__DM_FAKE_SB || !CONF.url || /YOUR-/.test(CONF.url)) return;
+    var base = String(CONF.url).replace(/\/$/, '');
+    try { await tunWait(_fetch(base + '/functions/v1/data?t=ping', { headers: { apikey: CONF.key }, cache: 'no-store' }), 7000); return; } catch (e) { }
+    try { var r = await tunWait(_fetch(base + '/functions/v1/tunnel', { cache: 'no-store' }), 7000); if (r.ok) { TUN = true; window.DM_TUNNEL = true; try { console.info('DM portal: office-network mode (requests go through the tunnel function)'); } catch (e) { } } } catch (e) { }
+  }
+  window.fetch = function (input, init) {
+    if (!TUN) return _fetch(input, init);
+    var url = typeof input === 'string' ? input : (input && input.url) || String(input), base = String(CONF.url).replace(/\/$/, '');
+    if (url.indexOf(base + '/') !== 0) return _fetch(input, init);
+    var req; try { req = new Request(input, init); } catch (e) { return _fetch(input, init); }
+    var hk = []; req.headers.forEach(function (v, k) { hk.push(k); });
+    if ((req.method === 'GET' || req.method === 'HEAD') && hk.every(function (k) { return ['accept', 'accept-language', 'content-language'].indexOf(k) >= 0; })) return _fetch(input, init);   // plain request: no pre-check
+    return (async function () {
+      var h = {}; req.headers.forEach(function (v, k) { h[k] = v; });
+      var body = req.method === 'GET' || req.method === 'HEAD' ? new ArrayBuffer(0) : await req.arrayBuffer();
+      var meta = JSON.stringify({ m: req.method, u: url.slice(base.length), h: h }) + '\n';
+      return _fetch(base + '/functions/v1/tunnel', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: new Blob([meta, body]), signal: init && init.signal, cache: 'no-store' });
+    })();
+  };
+
   /* ---------- boot ---------- */
   async function boot() {
     if (CONF.proxy && !window.__DM_FAKE_SB) { try { screen('<div class="auth-f"><div class="status">Connecting…</div></div>'); } catch (e) { } await pickRoute(); }
+    await tunnelCheck();
     if (!window.__DM_FAKE_SB && (!CONF.url || !CONF.key || /YOUR-/.test(CONF.url + CONF.key))) { screen('<div class="auth-f"><p class="status err">The portal is not connected to its database yet.</p><p>Open this file in a text editor and fill in <b>url</b> and <b>key</b> in DM_CLOUD_CONFIG (Supabase → Project Settings → API).</p></div>'); return; }
     sb = (window.__DM_FAKE_SB) || supabase.createClient(CONF.url, CONF.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'dm-portal-auth' } });
     var recovering = /type=recovery/.test(location.hash);
