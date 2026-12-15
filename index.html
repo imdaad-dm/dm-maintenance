@@ -2017,7 +2017,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         notes.push('<details style="margin-top:8px"><summary>Largest database tables</summary><div class="tw"><table class="t"><thead><tr><th>Table</th><th>Size</th><th>Rows (approx.)</th></tr></thead><tbody>' + tb.map(function (t) { return '<tr><td>' + esc(t.name) + '</td><td>' + sz(t.bytes) + '</td><td>' + (+t.rows || 0).toLocaleString() + '</td></tr>'; }).join('') + '</tbody></table></div></details>');
       } catch (e) { rows.push(['Database (Supabase)', '—', '500 MB', /admin_storage_usage|function/i.test(e.message || '') ? '<span class="muted">Run the update 16_SQL_storage_usage.sql in Supabase first.</span>' : esc(e.message), '—']); }
       try {
-        var b = await phPost('a=usage', '{}'), B2L = 10 * GB; b2Free = B2L - (+b.bytes || 0);
+        var b = { done: false }, acc = { step: true }; for (var stp = 0; stp < 80; stp++) { b = await phPost('a=usage', JSON.stringify(acc)); if (b.done || b.cached || !b.next) break; acc = { step: true, next: b.next, bytes: b.bytes, files: b.files, maximo: b.maximo, other: b.other }; }
+        var B2L = 10 * GB; b2Free = B2L - (+b.bytes || 0);
         rows.push(['Photo storage (Backblaze B2) — all photos' + (b.maximo != null ? '<div class="muted" style="font-size:.78rem;margin-top:2px">Maximo photos (with thumbnails): ' + sz(+b.maximo || 0) + '<br>Service reports, signatures, before/after photos: ' + sz(+b.other || 0) + '</div>' : ''), sz(b.bytes) + ' · ' + (+b.files || 0).toLocaleString() + ' files' + (b.at ? '<div class="muted" style="font-size:.72rem">counted ' + esc(dmDxb(b.at)) + (b.cached ? ' (once an hour)' : '') + '</div>' : ''), '10 GB', bar(b.bytes, B2L), sz(B2L - b.bytes)]);
       } catch (e) { rows.push(['Photo storage (Backblaze B2) — all photos', '—', '10 GB', /Unknown action/i.test(e.message || '') ? '<span class="muted">Upload the new photos server (function photos) first.</span>' : esc(e.message), '—']); }
       var est = '';
@@ -3361,7 +3362,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.73';
+  var DM_VER = 'v4.74';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
