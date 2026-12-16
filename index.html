@@ -2427,6 +2427,19 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     catch (e) { return (SRF = SRF || {}); }
     return (SRF = m);
   }
+  // SR-level review-trade override (Civil / MEP), for SRs without a report yet
+  var SRTR = null;
+  function srTradeCanSet() { return !!(profile && !VIEW && (profile.role === 'admin' || profile.role === 'operator' || (profile.role === 'imdaad_engineer' && !profile.role_raw))); }
+  async function loadSrTrade(force) {
+    if (!srTradeCanSet() && !(profile && MX_ROLES.indexOf(profile.role) >= 0)) return (SRTR = {});
+    if (SRTR && !force) return SRTR;
+    var m = {}; try { var r = await sb.rpc('sr_trade_list'); if (!r.error) (r.data || []).forEach(function (x) { m[x.sr] = String(x.trade).toUpperCase(); }); } catch (e) { return (SRTR = SRTR || {}); }
+    return (SRTR = m);
+  }
+  function srTradeGet(sr) { return (SRTR && SRTR[sr]) || ''; }   // 'CIVIL' | 'MEP' | ''
+  async function srTradeSet(sr, after) {
+    rvTransferTrade(sr, srTradeGet(sr) === 'CIVIL' ? 'Civil' : srTradeGet(sr) === 'MEP' ? 'MEP' : '', function (t) { SRTR = SRTR || {}; SRTR[sr] = t; if (after) after(t); });
+  }
   function flagOf(sr) { return SRF ? SRF[sr] || null : null; }
   function flagLabel(sr) { var f = flagOf(sr); return f ? FLAGS[f.flag] || f.flag : ''; }
   function flagPill(sr) { var f = flagOf(sr); if (!f) return ''; if (f.state === 'returned') return '<span class="pill flag f-ret" title="' + esc((f.ret_name || '') + ' ' + dmDxb(f.ret_at)) + '">↩ Returned by office</span>'; return '<span class="pill flag f-' + esc(f.flag) + '" title="' + esc((f.note ? f.note + ' · ' : '') + (f.by_name || '') + ' ' + dmDxb(f.at, true)) + '">🏷 ' + esc(FLAGS[f.flag] || f.flag) + '</span>'; }
@@ -3509,7 +3522,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.87';
+  var DM_VER = 'v4.88';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5056,7 +5069,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     }
     next();
   }
-  window.DM_CLOUD = { rvOffice: rvOffice, rvSee: rvSee, rwOffice: rwOffice, officeReport: officeReport, engStatus: engStatus, svsOf: svsOf, firstPhotos: firstPhotos, ppmOffice: ppmOffice, sfOffice: sfOffice, sfCan: sfCan, apOffice: apOffice, svcOffice: svcOffice, reportsAdd: reportsAdd, reportsRemove: reportsRemove, reportsReload: reportsReload, syncKeyNew: syncKeyNew, syncKeyRevoke: syncKeyRevoke, syncScript: syncScript, syncCmd: syncCmd, emgList: emgList, emgFlag: emgFlag, emgClear: emgClear, emgPushStatus: emgPushStatus, emgSaveCfg: emgSaveCfg, purgePhotos: purgePhotos, rmActivity: rmActivity, materials: materials, matDecide: matDecide, photoUrls: photoUrls, loadUtil: loadUtil, utilSave: utilSave, utilDropMonth: utilDropMonth, utilZoneSet: utilZoneSet, photoCounts: photoCounts, photoCount: photoCount, loadFlags: loadFlags, flagOf: flagOf, flagLabel: flagLabel, flagPill: flagPill, flagCanSet: flagCanSet, flagFormHTML: flagFormHTML, flagFormBind: flagFormBind, FLAGS: FLAGS, srPhotos: srPhotos, photoStrip: photoStrip, gallery: gallery, mxAllowed: mxAllowed, mxKeyNew: mxKeyNew, mxStatus: mxStatus, mxScript: mxScript, rmDb: rmDb, rmNames: rmNames, uid: uid, roleLabel: roleLabel, dataHTML: dataHTML, logHTML: logHTML, adminPanels: adminPanels, afterRender: afterRender, afterShell: afterShell, save: save };
+  window.DM_CLOUD = { srTradeCanSet: srTradeCanSet, srTradeGet: srTradeGet, srTradeSet: srTradeSet, loadSrTrade: loadSrTrade, srTradeReady: function () { return SRTR != null; }, rvOffice: rvOffice, rvSee: rvSee, rwOffice: rwOffice, officeReport: officeReport, engStatus: engStatus, svsOf: svsOf, firstPhotos: firstPhotos, ppmOffice: ppmOffice, sfOffice: sfOffice, sfCan: sfCan, apOffice: apOffice, svcOffice: svcOffice, reportsAdd: reportsAdd, reportsRemove: reportsRemove, reportsReload: reportsReload, syncKeyNew: syncKeyNew, syncKeyRevoke: syncKeyRevoke, syncScript: syncScript, syncCmd: syncCmd, emgList: emgList, emgFlag: emgFlag, emgClear: emgClear, emgPushStatus: emgPushStatus, emgSaveCfg: emgSaveCfg, purgePhotos: purgePhotos, rmActivity: rmActivity, materials: materials, matDecide: matDecide, photoUrls: photoUrls, loadUtil: loadUtil, utilSave: utilSave, utilDropMonth: utilDropMonth, utilZoneSet: utilZoneSet, photoCounts: photoCounts, photoCount: photoCount, loadFlags: loadFlags, flagOf: flagOf, flagLabel: flagLabel, flagPill: flagPill, flagCanSet: flagCanSet, flagFormHTML: flagFormHTML, flagFormBind: flagFormBind, FLAGS: FLAGS, srPhotos: srPhotos, photoStrip: photoStrip, gallery: gallery, mxAllowed: mxAllowed, mxKeyNew: mxKeyNew, mxStatus: mxStatus, mxScript: mxScript, rmDb: rmDb, rmNames: rmNames, uid: uid, roleLabel: roleLabel, dataHTML: dataHTML, logHTML: logHTML, adminPanels: adminPanels, afterRender: afterRender, afterShell: afterShell, save: save };
 
   /* ---------- route: direct to Supabase, or through the relay when supabase.co is blocked (e.g. UAE mobile data) ---------- */
   function probe(base, ms) {
@@ -6513,6 +6526,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         h += '<tr><td><a href="#" class="srl" data-sr="' + esc(o.id) + '">' + esc(o.id) + '</a>' + (pc ? ' <span class="phb" title="' + pc + ' photo(s) from Maximo">📷' + pc + '</span>' : '') + (CLOUD && window.DM_CLOUD.flagPill ? ' ' + window.DM_CLOUD.flagPill(o.id) : '') + '</td><td>' + esc(o.wo) + '</td><td>' + dstr(o.rd) + '</td><td>' + esc(o.wt) + '</td><td>' + esc(tl(o.tr)) + '</td><td>' + esc(o.fz) + '</td><td>' + esc(o.zn) + '</td><td>' + esc(o.area) + '</td><td class="wrapc">' + esc(o.loc2) + '</td><td>' + esc(o.grp) + (o.pr ? ' P' + o.pr : '') + '</td><td>' + (o.st === 'O' ? '<span class="pill avg">Open</span>' : '<span class="pill good">Closed</span>') + '</td><td class="n">' + (o.st === 'O' ? o.age : '') + '</td><td>' + (o.od ? '<span class="pill bad">Overdue</span>' : o.sla === 'met' ? 'Met' : o.sla === 'breach' ? '<span class="bad-t">Late</span>' : '') + '</td><td>' + esc(o.ist) + '</td><td>' + esc(o.mx) + '</td><td>' + esc(o.sup) + '</td><td>' + esc(labSup(o)) + '</td><td>' + esc(o.fc) + '</td><td>' + esc(o.tel) + '</td><td class="wrapc">' + esc(o.sum) + '</td></tr>';
       });
       $('#regTable').innerHTML = h + '</tbody></table>';
+      if (CLOUD && window.DM_CLOUD.loadSrTrade && window.DM_CLOUD.srTradeReady && !window.DM_CLOUD.srTradeReady()) window.DM_CLOUD.loadSrTrade();
       if (CLOUD && window.DM_CLOUD.photoCount && window.DM_CLOUD.mxAllowed() && !draw.asked) { draw.asked = true; Promise.all([window.DM_CLOUD.photoCounts(), window.DM_CLOUD.loadFlags()]).then(function () { rows.forEach(function (o) { o.flag = window.DM_CLOUD.flagLabel(o.id); }); if ($('#regTable')) draw(); }); }
       $('#regInfo').textContent = 'Page ' + (REG.page + 1) + ' of ' + pages;
       Array.prototype.forEach.call(document.querySelectorAll('#regTable th.sort'), function (th) { th.onclick = function () { var kk = th.getAttribute('data-k'); if (REG.sort === kk) REG.dir = -REG.dir; else { REG.sort = kk; REG.dir = 1; } draw(); }; });
@@ -8406,6 +8420,13 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         ['Location', esc(o.loc2)], ['Supervisor (tracker)', esc(o.sup || '—')], ['Labour supervisor', esc(labSup(o))],
         ['Reported by', esc(o.rbn || '—')], ['Department', esc(o.dept || '—')], ['Contact', o.tel ? '<a href="tel:' + esc(o.tel) + '">' + esc(o.tel) + '</a>' : '—']
       ];
+      // change the review trade (Civil / MEP) — only for SRs with no report yet and not closed in Maximo
+      var MXCLOSED = ['COMP', 'COMPLETE', 'COMPLETED', 'CLOSE', 'CLOSED', 'CAN', 'CANCEL', 'CANCELLED', 'CANCELED'];
+      var hasReport = (rep !== undefined && rep !== null), mxClosed = MXCLOSED.indexOf(String(o.mx || '').trim().toUpperCase()) >= 0;
+      var ovr = CLOUD && window.DM_CLOUD.srTradeGet ? window.DM_CLOUD.srTradeGet(o.id) : '';
+      var effTrade = ovr ? (ovr === 'CIVIL' ? 'Civil' : 'MEP') : tl(o.tr);
+      var canTrade = CLOUD && window.DM_CLOUD.srTradeCanSet && window.DM_CLOUD.srTradeCanSet() && !hasReport && !mxClosed;
+      rows.push(['Review trade', esc(effTrade) + (ovr ? ' <span class="muted" style="font-size:.72rem">(changed)</span>' : '') + (canTrade ? ' <button class="btn xs" id="srdTrade" title="Send future report to the Civil or MEP engineer">⇄ Change</button>' : '')]);
       if (rep !== undefined) rows.push(['Service report', rep ? '<span class="pill good">' + (rep.src === 'portal' ? 'Signed in the portal' : 'Old report (email)') + '</span>' + (rep.at ? ' ' + esc(dmDxb(rep.at, true)) : '') : '<span class="pill na">Not received</span>']);
       if (CLOUD && window.DM_CLOUD.flagOf && window.DM_CLOUD.flagOf(o.id)) { var fg = window.DM_CLOUD.flagOf(o.id); rows.unshift(['SR status', window.DM_CLOUD.flagPill(o.id) + (fg.note ? '<div class="muted" style="font-size:.8rem">' + esc(fg.note) + '</div>' : '')]); }
       if (rm) rows.push(['RM works', esc([rm.st === 'done' ? 'Completed ' + (rm.doneAt || '') : rm.st === 'inprog' ? 'In progress since ' + (rm.startAt || '') : rm.st === 'sub' || rm.need === 'yes' ? 'Contractor' : 'To do', rm.note || ''].filter(Boolean).join(' · '))]);
@@ -8425,6 +8446,9 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     $('#srdX').onclick = close; box.onclick = function (e) { if (e.target === box) close(); }; document.addEventListener('keydown', key); $('#srdX').focus();
     var ph = $('#srdPh'); if (ph) window.DM_CLOUD.photoStrip(ph, id);
     var srb = $('#srdRep'); if (srb) srb.onclick = function () { window.DM_CLOUD.officeReport(id); };
+    var trb = $('#srdTrade'); if (trb) trb.onclick = function () { window.DM_CLOUD.srTradeSet(id, function () { srDetail(id); if ($('#regTable') && typeof render === 'function') render(); }); };
+    // load the trade overrides once, then refresh this window so the chosen trade shows
+    if (o && CLOUD && window.DM_CLOUD.loadSrTrade && window.DM_CLOUD.srTradeReady && !window.DM_CLOUD.srTradeReady()) { window.DM_CLOUD.loadSrTrade().then(function () { if ($('#srd') && $('#srdT') && $('#srdT').textContent === 'SR ' + id) srDetail(id); }); }
     var wsg = $('#srdWsGo'); if (wsg) wsg.onclick = async function () {
       var v = $('#srdWs').value; wsg.disabled = true; setSt('srdWsSt', 'Saving…');
       try { var d = await window.DM_CLOUD.engStatus(id, v); RMS[id] = Object.assign({}, d || {}, { sr: id }); toast('SR ' + id + ': ' + $('#srdWs').selectedOptions[0].text); srDetail(id); }
