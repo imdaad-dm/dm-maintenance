@@ -1915,7 +1915,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     async function drawUsers() {
       var el = $('#usersT'); if (!el) return; mailLoad();
       try {
-        var ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names,team_of,perms').order('created_at'); if (ur0.error && /perms/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names,team_of').order('created_at'); if (ur0.error && /team_of/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names').order('created_at'); if (ur0.error && /sup_names/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password').order('created_at'); USERS = chk(ur0);
+        var ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names,team_of,perms,eng_trade').order('created_at'); if (ur0.error && /eng_trade/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names,team_of,perms').order('created_at'); if (ur0.error && /perms/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names,team_of').order('created_at'); if (ur0.error && /team_of/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names').order('created_at'); if (ur0.error && /sup_names/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password').order('created_at'); USERS = chk(ur0);
         var SUPN = (h.supNames ? h.supNames() : []);
         try { var scr = await sb.rpc('sup_scope_list'); if (!scr.error) { RAWC.scope = scr.data || []; } } catch (e) { }
         var UQ = (drawUsers.q || ''), grp = ROLES.map(function (r) { return r[0]; }).concat(['']);
@@ -1926,6 +1926,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
             (['operator', 'manager', 'dm_engineer', 'imdaad_engineer', 'ppm_engineer', 'store_keeper'].indexOf(u.role) >= 0 ? ' <button class="btn xs" data-upm="' + u.id + '"' + (u.perms ? ' style="border-color:#c09a52"' : '') + ' title="Permissions of this person only">Permissions' + (u.perms ? ' ★' : '') + '</button>' : '') +
             (me ? '' : ' <button class="btn xs" data-utp="' + u.id + '" data-uem="' + esc(u.email) + '" title="Set a temporary password (no email); the person chooses a new one at first sign-in">Temp password</button>') +
             (u.role === 'supervisor' ? ' <button class="btn xs" data-uwa="' + u.id + '" title="Civil / MEP / both, zones and areas of this supervisor">Work area</button>' : '') +
+            (u.role === 'imdaad_engineer' ? ' <button class="btn xs" data-uet="' + u.id + '" title="Which reports this engineer reviews: Civil, MEP or both">Reviews: ' + esc((u.eng_trade ? (u.eng_trade === 'CIVIL' ? 'Civil' : u.eng_trade === 'MEP' ? 'MEP' : 'Both') : 'Both')) + '</button>' : '') +
             (me ? '' : ' <button class="btn xs danger" data-udel="' + u.id + '" data-uem="' + esc(u.email) + '">Delete</button>') + '</td></tr><tr class="upm-row" id="upm_' + u.id + '" hidden><td colspan="7"></td></tr>';
         };
         el.innerHTML = '<div class="f" style="max-width:360px;margin:0 0 10px"><label for="uSrch">Search users</label><input id="uSrch" type="search" placeholder="Name, email, role or supervisor name" value="' + esc(UQ) + '"></div>' +
@@ -1944,6 +1945,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         };
         $('#uSrch').oninput = uFilter; if (UQ) uFilter();
         Array.prototype.forEach.call(document.querySelectorAll('[data-uwa]'), function (b) { b.onclick = function () { workAreaSheet(USERS.filter(function (x) { return x.id === b.getAttribute('data-uwa'); })[0]); }; });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-uet]'), function (b) { b.onclick = function () { engTradeSheet(USERS.filter(function (x) { return x.id === b.getAttribute('data-uet'); })[0]); }; });
         Array.prototype.forEach.call(document.querySelectorAll('[data-us]'), function (b) {
           b.onclick = async function () {
             var id = b.getAttribute('data-us'), q = function (a) { return document.querySelector('[' + a + '="' + id + '"]'); };
@@ -2291,6 +2293,26 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     return '<div class="wa-sum">' + (parts.length ? parts.join('<br>') : '<span class="muted">Work area: as in the tracker</span>') + '</div>';
   }
   function waKind(o) { var h = H(); try { return h.kind(o); } catch (e) { return /^(CIVIL|CARP)$/i.test(o.tr || '') ? 'CIVIL' : 'MEP'; } }
+  // Admin: which reports an Imdaad engineer reviews — Civil, MEP or both
+  function engTradeSheet(u) {
+    if (!u) return;
+    var cur = u.eng_trade || 'BOTH', ov = document.createElement('div'); ov.className = 'ppo-ov';
+    var opt = function (v, t, d) { return '<button class="btn' + (cur === v ? ' primary' : '') + '" data-et="' + v + '" style="display:block;width:100%;text-align:left;margin-bottom:8px">' + t + '<div class="muted" style="font-size:.78rem">' + d + '</div></button>'; };
+    ov.innerHTML = '<div class="ppo-box" style="width:min(460px,100%)" role="dialog" aria-modal="true"><div style="display:flex;justify-content:space-between;align-items:center"><b>Reviews for ' + esc(u.full_name || u.email) + '</b><button class="btn xs" data-x="1" aria-label="Close">✕</button></div><p class="muted" style="margin:6px 0 12px">Which service reports this engineer reviews before they go to the CAFM operator.</p>' +
+      opt('CIVIL', 'Civil', 'Civil / Carpentry works only') + opt('MEP', 'MEP', 'All MEP works') + opt('BOTH', 'Both', 'Every trade (and unassigned)') +
+      '<div class="status" id="etSt"></div></div>';
+    document.body.appendChild(ov);
+    var close = function () { ov.remove(); }; ov.querySelector('[data-x]').onclick = close; ov.onclick = function (e) { if (e.target === ov) close(); };
+    Array.prototype.forEach.call(ov.querySelectorAll('[data-et]'), function (b) {
+      b.onclick = async function () {
+        var t = b.getAttribute('data-et'); setMsg('etSt', 'Saving…');
+        var r = await sb.rpc('eng_trade_set', { p_uid: u.id, p_trade: t });
+        if (r.error) return setMsg('etSt', /eng_trade_set|does not exist/i.test(r.error.message || '') ? 'Run the update 53 in Supabase first.' : r.error.message, 'err');
+        u.eng_trade = t; var up = USERS.filter(function (x) { return x.id === u.id; })[0]; if (up) up.eng_trade = t;
+        close(); if (DRAW_USERS) DRAW_USERS();
+      };
+    });
+  }
   function workAreaSheet(u) {
     if (!u) return;
     var h = H(), cm = (h.cm ? h.cm() : (RAWC.cm || [])), cur = scopeOf(u.id), sel = JSON.parse(JSON.stringify(cur)), q = { CIVIL: '', MEP: '' };
@@ -2349,7 +2371,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var b = document.createElement('button'); b.id = 'btnViewAs'; b.className = 'btn'; b.textContent = '👁 View as'; b.title = 'See the portal exactly as another person sees it (view only)'; b.onclick = viewAsPick; m.insertBefore(b, m.firstChild);
   }
   async function viewAsPick() {
-    try { var r = await sb.from('profiles').select('id,email,full_name,role,active,sup_names,team_of,perms').order('full_name'); if (!r.error) USERS = r.data || USERS; } catch (e) { }
+    try { var r = await sb.from('profiles').select('id,email,full_name,role,active,sup_names,team_of,perms,eng_trade').order('full_name'); if (r.error && /eng_trade/.test(r.error.message || '')) r = await sb.from('profiles').select('id,email,full_name,role,active,sup_names,team_of,perms').order('full_name'); if (!r.error) USERS = r.data || USERS; } catch (e) { }
     var order = ['supervisor', 'team', 'ppm_supervisor', 'ppm_team', 'ppm_engineer', 'store_keeper', 'imdaad_engineer', 'dm_engineer', 'manager', 'operator'];
     var ov = document.createElement('div'); ov.className = 'ppo-ov';
     ov.innerHTML = '<div class="ppo-box" role="dialog" aria-modal="true" aria-label="View as"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b>👁 View as… <span class="muted" style="font-weight:400">(view only)</span></b><button class="btn xs" data-x="1" aria-label="Close">✕</button></div>' +
@@ -3167,7 +3189,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     draw();
   }
   /* ===================== office: reports received from the phones ===================== */
-  var SVO = { rows: null, f: { st: 'signed', own: '', mx: '', q: '', rv: null }, sel: {}, el: null };
+  var SVO = { rows: null, ext: [], cnt: null, f: { st: '', own: '', mx: null, q: '', rv: '', type: '', trade: '' }, sel: {}, el: null };
   function svoRvOk(r) { return r.status === 'signed' && (r.rv_status === 'approved' || r.rv_status === undefined); }   // undefined: update 46 not run yet
   var SVC_LIBS = window.DM_LOCAL_LIBS ? { h2c: 'lib-html2canvas.js', pdf: 'lib-jspdf.js', zip: 'lib-jszip.js', xl: 'lib-exceljs.js', tpl: 'svc-tpl.js', pdfjs: '' }
     : { h2c: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', pdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', zip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', xl: 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js', tpl: 'svc-tpl.js', pdfjs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js' };
@@ -3182,9 +3204,31 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       for (var f = 0; ; f += 1000) { var r = await sb.from('svc_reports').select(svoCols).order('updated_at', { ascending: false }).range(f, f + 999); if (r.error && /rv_/.test(r.error.message || '')) { svoCols = svoCols.replace(/,rv_status,rv_name,rv_at,rv_note/, ''); r = await sb.from('svc_reports').select(svoCols).order('updated_at', { ascending: false }).range(f, f + 999); } if (r.error && /prepared_name/.test(r.error.message || '')) r = await sb.from('svc_reports').select('sr,uid,owner,status,data,photos,sup_sig,cust,sent_at,created_at,updated_at,signed_at,mx_at').order('updated_at', { ascending: false }).range(f, f + 999); if (r.error) throw r.error; rows = rows.concat(r.data || []); if ((r.data || []).length < 1000) break; }
       SVO.rows = rows;
       try { var sg = await sb.from('svc_settings').select('uid,sig_path'); SVO.sig = {}; (sg.data || []).forEach(function (x) { if (x.sig_path) SVO.sig[x.uid] = x.sig_path; }); } catch (e) { SVO.sig = {}; }
+      // email PDFs (engineer review) and the review counts for the one combined list
+      try { var ex = await sb.rpc('ext_list'); SVO.ext = ex.error ? [] : (ex.data || []); } catch (e) { SVO.ext = []; }
+      try { var cn = await sb.rpc('rv_counts'); SVO.cnt = cn.error ? null : (cn.data || null); } catch (e) { SVO.cnt = null; }
+      RV.ext = SVO.ext; RV.last = {}; SVO.ext.forEach(function (x) { var l = RV.last[x.sr]; if (!l || String(x.up_at) > String(l.up_at)) RV.last[x.sr] = x; });   // keep the review helpers (Excel export, PDF read) in sync
     } catch (e) { el.innerHTML = '<div class="notice">' + (/svc_reports|schema cache|does not exist/i.test(e.message || '') ? 'Phone service reports are not set up yet: run the update <b>16_SQL_storage_and_service_reports.sql</b> in Supabase.' : 'Could not load: ' + esc(e.message || e)) + '</div>'; return; }
     svoDraw();
   }
+  // trade / Maximo helpers for the combined list
+  var SVO_CMAP = null;
+  function svoCm(sr) { if (!SVO_CMAP || SVO_CMAP.n !== ((RAWC && RAWC.cm) || []).length) { SVO_CMAP = { n: ((RAWC && RAWC.cm) || []).length, m: {} }; ((RAWC && RAWC.cm) || []).forEach(function (o) { SVO_CMAP.m[o.id] = o; }); } return SVO_CMAP.m[sr] || null; }
+  function svoTrade(sr) { var o = svoCm(sr); if (!o) return ''; var k = srKind(o); return k === 'CIVIL' ? 'Civil' : k === 'MEP' ? 'MEP' : ''; }   // '' = unassigned (AD-HOC or not in the tracker)
+  var SVO_DLCLOSED = ['COMP', 'COMPLETE', 'COMPLETED', 'CLOSE', 'CLOSED', 'CAN', 'CANCEL', 'CANCELLED', 'CANCELED'];
+  function svoMxDlClosed(sr) { return SVO_DLCLOSED.indexOf(svoMx(sr)) >= 0; }   // COMP / CLOSE / CAN -> no download needed
+  function svoIsOp() { return !!(profile && profile.role === 'operator'); }
+  function svoCanReview() { return !!(window.DM_CLOUD && window.DM_CLOUD.rvSee && window.DM_CLOUD.rvSee()); }
+  // one row shape for both phone reports (svc) and email PDFs (ext)
+  function svoUnified() {
+    var out = [];
+    (SVO.rows || []).forEach(function (r) { out.push({ kind: 'svc', sr: r.sr, raw: r, rv: r.status === 'signed' ? (r.rv_status || '') : '', status: r.status, owner: r.owner || (r.data && r.data.team) || '', at: r.signed_at || r.updated_at }); });
+    (SVO.ext || []).forEach(function (x) { if (x.why) return; out.push({ kind: 'ext', sr: x.sr, raw: x, rv: x.rv_status || '', status: 'pdf', owner: x.up_name ? 'Email · ' + x.up_name : 'Email PDF', at: x.up_at }); });
+    return out;
+  }
+  function svoApproved(u) { return u.kind === 'svc' ? (u.raw.status === 'signed' && u.raw.rv_status === 'approved') : u.rv === 'approved'; }
+  function svoDownloaded(u) { return u.kind === 'svc' ? !!u.raw.mx_at : !!u.raw.dl_at; }
+  function svoNeedsDl(u) { return svoApproved(u) && !svoDownloaded(u) && !svoMxDlClosed(u.sr); }
   var SVO_MX = null;
   function svoMx(sr) { if (!SVO_MX || SVO_MX.n !== ((RAWC && RAWC.cm) || []).length) { SVO_MX = { n: ((RAWC && RAWC.cm) || []).length, m: {} }; ((RAWC && RAWC.cm) || []).forEach(function (o) { SVO_MX.m[o.id] = String(o.mx || '').trim().toUpperCase(); }); } return SVO_MX.m[sr] || ''; }
   function svoMxClosed(r) { if (r.mx_closed_at) return true; var m = svoMx(r.sr), open = String((RAWC && RAWC.config && RAWC.config.mxOpen) || 'WAPPR|ASSIGNED|PENDING').toUpperCase().split('|'); return !!m && open.indexOf(m) < 0; }
@@ -3218,66 +3262,114 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   function svoList() {
     var f = SVO.f, q = f.q.trim().toLowerCase();
-    var L = SVO.rows.filter(function (r) {
-      if (f.st && (f.st === 'wait' ? ['ready', 'sent'].indexOf(r.status) < 0 : r.status !== f.st)) return false;
-      if (f.own && r.owner !== f.own) return false;
-      if (f.rv && (r.status !== 'signed' || (r.rv_status || '') !== f.rv)) return false;
-      if (f.mx === 'no' && r.mx_at) return false; if (f.mx === 'yes' && !r.mx_at) return false;
-      if ((f.mx === 'open' || f.mx === 'wappr') && (r.status !== 'signed' || svoMxClosed(r))) return false;
-      if (f.mx === 'wappr' && svoMx(r.sr) !== 'WAPPR') return false;
-      if (q) { var d = r.data || {}, c = r.cust || {}; if ((r.sr + ' ' + (d.loc || '') + ' ' + (d.team || '') + ' ' + (c.name || '') + ' ' + ((d.lines || [])[0] || {}).d).toLowerCase().indexOf(q) < 0) return false; }
+    var L = svoUnified().filter(function (u) {
+      if (f.type && u.kind !== f.type) return false;
+      if (f.trade) { var tr = svoTrade(u.sr); if (f.trade === 'none' ? tr !== '' : tr !== f.trade) return false; }
+      if (f.own && u.owner !== f.own) return false;
+      if (f.st) { if (f.st === 'wait') { if (u.kind !== 'svc' || ['ready', 'sent'].indexOf(u.status) < 0) return false; } else if (f.st === 'draft') { if (u.kind !== 'svc' || u.status !== 'draft') return false; } else if (f.st === 'signed') { if (!(u.kind === 'svc' && u.status === 'signed') && u.kind !== 'ext') return false; } }
+      if (f.rv) { if (f.rv === 'pending' && u.rv !== 'pending') return false; if (f.rv === 'approved' && u.rv !== 'approved') return false; if (f.rv === 'returned' && u.rv !== 'returned') return false; }
+      if (f.mx === 'need' && !svoNeedsDl(u)) return false;
+      if (f.mx === 'closed' && !svoMxDlClosed(u.sr)) return false;
+      if (f.mx === 'uploaded' && !svoDownloaded(u)) return false;
+      if (q) { var o = svoCm(u.sr) || {}, d = (u.raw.data) || {}, c = (u.raw.cust) || {}; if ((u.sr + ' ' + (d.loc || o.locd || '') + ' ' + (u.owner || '') + ' ' + (c.name || '') + ' ' + ((d.lines || [])[0] || {}).d).toLowerCase().indexOf(q) < 0) return false; }
       return true;
     });
-    if (f.mx === 'open' || f.mx === 'wappr') L.sort(function (a, b) { return String(a.signed_at) < String(b.signed_at) ? -1 : 1; });
+    // needs-download view: oldest first
+    if (f.mx === 'need') L.sort(function (a, b) { return String(a.at) < String(b.at) ? -1 : 1; });
     return L;
   }
+  function svoRvCell(u) {
+    if (u.kind === 'svc' && u.raw.status !== 'signed') return u.raw.rv_status === 'returned' ? '<span class="pill bad" title="' + esc(u.raw.rv_note || '') + '">Returned</span>' : '—';
+    if (u.rv === 'approved') return '<span class="pill good">Approved</span>' + (u.raw.rv_name ? '<div class="muted" style="font-size:.72rem">' + esc(u.raw.rv_name) + '</div>' : '');
+    if (u.rv === 'returned') return '<span class="pill bad" title="' + esc(u.raw.rv_note || '') + '">Returned</span>';
+    if (u.rv === 'pending') { var tr = svoTrade(u.sr); return '<span class="pill avg">Waiting' + (tr ? ' ' + tr : '') + '</span>'; }
+    return '—';
+  }
   function svoDraw() {
-    if (SVO.f.rv === null) SVO.f.rv = profile && profile.role === 'operator' && SVO.rows.some(function (r) { return r.rv_status !== undefined; }) ? 'approved' : '';
-    var el = SVO.el, R = SVO.rows, today = svcDubaiDay(), wk = Date.now() - 7 * 864e5;
-    var k = { today: 0, week: 0, wait: 0, draft: 0, nomx: 0 };
-    R.forEach(function (r) { if (r.status === 'signed') { if (svcDubaiDay(r.signed_at) === today) k.today++; if (Date.parse(r.signed_at) >= wk) k.week++; if (!r.mx_at) k.nomx++; } else if (r.status === 'draft') k.draft++; else k.wait++; });
-    var owners = R.map(function (r) { return r.owner; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).sort();
-    var list = svoList(), f = SVO.f, o = function (v, t, cur) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; };
-    var nsel = list.filter(function (r) { return SVO.sel[r.sr]; }).length;
-    el.innerHTML = '<div class="kpis">' +
-      [['Signed today', k.today, 'by the customer'], ['Signed in 7 days', k.week, 'reports received'], ['Waiting for customer', k.wait, 'ready or link sent'], ['Drafts on phones', k.draft, 'not finished'], ['To upload to Maximo', k.nomx, 'signed, not marked uploaded']].map(function (x) { return '<div class="kpi"><span class="l">' + x[0] + '</span><span class="v">' + x[1] + '</span><span class="s">' + x[2] + '</span></div>'; }).join('') + '</div>' +
-      '<div class="filters" style="margin:12px 0 8px;padding:0"><div class="f"><label for="svoSt">Status</label><select id="svoSt">' + o('signed', 'Signed by customer', f.st) + o('wait', 'Waiting for customer', f.st) + o('draft', 'Drafts', f.st) + o('', 'All', f.st) + '</select></div>' +
-      '<div class="f"><label for="svoOw">Supervisor</label><select id="svoOw">' + o('', 'All supervisors', f.own) + owners.map(function (x) { return o(x, x, f.own); }).join('') + '</select></div>' +
-      '<div class="f"><label for="svoRv">Engineer review</label><select id="svoRv">' + o('', 'All', f.rv) + o('pending', 'Waiting review', f.rv) + o('approved', 'Approved', f.rv) + '</select></div>' +
-      '<div class="f"><label for="svoMx">Maximo</label><select id="svoMx">' + o('', 'All', f.mx) + o('no', 'Not uploaded yet', f.mx) + o('yes', 'Uploaded', f.mx) + o('open', 'Signed – not closed in Maximo', f.mx) + o('wappr', 'Signed – WO waiting approval (WAPPR)', f.mx) + '</select></div>' +
-      '<div class="f"><label for="svoQ">Search</label><input id="svoQ" type="search" value="' + esc(f.q) + '" placeholder="SR, location, customer"></div></div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn primary" id="svoZip"' + (nsel ? '' : ' disabled') + '>⬇ Download PDF (' + nsel + ' selected, ZIP)</button><button class="btn" id="svoMxOn"' + (nsel ? '' : ' disabled') + '>Mark uploaded to Maximo</button><button class="btn" id="svoMxOff"' + (nsel ? '' : ' disabled') + '>Undo uploaded</button>' + (apCanEdit() ? '<button class="btn" id="svoXl" title="Every report in the list below (current filters) with all its details">⬇ Report details (Excel, ' + list.length + ')</button>' : '') + '<span class="status" id="svoSt2"></span></div>' +
-      '<div class="tw" style="max-height:520px"><table class="t"><thead><tr><th><input type="checkbox" id="svoAll" aria-label="Select all"></th><th>SR</th><th>Location</th><th>Supervisor</th><th>Status</th><th>Customer</th><th>Quality / Response</th><th>Signed</th><th>Review</th><th>Maximo</th><th></th></tr></thead><tbody>' +
-      list.slice(0, 400).map(function (r) {
-        var d = r.data || {}, c = r.cust || {}, st = { signed: '<span class="pill good">Signed</span>', sent: '<span class="pill avg">Link sent</span>', ready: '<span class="pill avg">Ready</span>', draft: '<span class="pill na">Draft</span>' }[r.status];
-        return '<tr><td><input type="checkbox" data-svo="' + esc(r.sr) + '"' + (SVO.sel[r.sr] ? ' checked' : '') + ' aria-label="Select SR ' + esc(r.sr) + '"></td><td>' + esc(r.sr) + '</td><td>' + esc(d.loc || '') + '</td><td>' + esc(r.owner || d.team || '') + (r.prepared_name ? '<div class="muted" style="font-size:.72rem">team: ' + esc(r.prepared_name) + '</div>' : '') + '</td><td>' + st + '</td><td>' + esc(svcCustTxt(c.name ? c : d.cust)) + '</td><td>' + (c.quality ? esc(c.quality) + ' / ' + esc(c.response) : '—') + '</td>' +
-          '<td>' + (r.signed_at ? esc(dmDxb(r.signed_at)) + (c.method === 'link' ? ' · link' : ' · on site') : '—') + '</td><td>' + (r.status !== 'signed' ? (r.rv_status === 'returned' ? '<span class="pill bad" title="' + esc(r.rv_note || '') + '">Returned</span>' : '—') : r.rv_status === 'approved' ? '<span class="pill good">Approved</span><div class="muted" style="font-size:.72rem">' + esc(r.rv_name || '') + '</div>' : r.rv_status === 'pending' ? '<span class="pill avg">Waiting</span>' : '—') + '</td><td>' + (r.mx_at ? '✓ ' + esc(dmDxb(r.mx_at, true)) : '—') + '</td>' +
-          '<td style="white-space:nowrap">' + (r.status === 'signed' ? '<button class="btn xs" data-svp="' + esc(r.sr) + '">PDF</button> <button class="btn xs" data-svx="' + esc(r.sr) + '">Excel</button>' + '' : '<button class="btn xs" data-svp="' + esc(r.sr) + '">Preview PDF</button>') + (apCanEdit() ? (r.status !== 'draft' ? ' <button class="btn xs" data-svr="' + esc(r.sr) + '" title="Back to the supervisor as a draft; the customer signs again">Re-open</button>' : '') + ' <button class="btn xs danger" data-svd="' + esc(r.sr) + '" title="Delete a wrong report">Delete</button>' : '') + '</td></tr>';
+    if (SVO.f.mx === null) SVO.f.mx = svoIsOp() ? 'need' : '';
+    var el = SVO.el, today = svcDubaiDay(), U = svoUnified(), f = SVO.f, o = function (v, t, cur) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; };
+    var k = { pend: 0, appr: 0, need: 0, draft: 0, wait: 0 };
+    U.forEach(function (u) { if (u.rv === 'pending') k.pend++; if (svoApproved(u)) k.appr++; if (svoNeedsDl(u)) k.need++; if (u.kind === 'svc' && u.status === 'draft') k.draft++; if (u.kind === 'svc' && ['ready', 'sent'].indexOf(u.status) >= 0) k.wait++; });
+    var owners = U.map(function (u) { return u.owner; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).sort();
+    var cnt = SVO.cnt || {}, revN = (cnt.svc || 0) + (cnt.ext || 0);
+    var list = svoList(), nsel = list.filter(function (u) { return SVO.sel[u.kind + ':' + u.sr] || (u.kind === 'ext' && SVO.sel['ext:' + u.raw.id]); }).length;
+    var skey = function (u) { return u.kind === 'ext' ? 'ext:' + u.raw.id : 'svc:' + u.sr; };
+    var h = '<div class="kpis">' +
+      [['Waiting engineer review', k.pend, 'phone + email PDF'], ['Approved', k.appr, 'ready for Maximo'], ['Needs Maximo close', k.need, 'approved, still open'], ['Drafts on phones', k.draft, 'not finished'], ['Waiting for customer', k.wait, 'ready or link sent']].map(function (x) { return '<div class="kpi"><span class="l">' + x[0] + '</span><span class="v">' + x[1] + '</span><span class="s">' + x[2] + '</span></div>'; }).join('') + '</div>';
+    // review + email-PDF upload panel
+    if (svoCanReview()) h += '<div class="panel" style="margin-top:12px"><h3>Engineer review<small>' + (svoIsOp() || (profile && profile.role === 'admin') ? 'You review every trade.' : 'You review reports of your trade (Civil / MEP) and the unassigned ones.') + ' One at a time, oldest first.</small></h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="svoRvGo"' + (revN ? '' : ' disabled') + '>▶ Start review (' + revN + ')</button>' + (cnt.busy ? '<span class="muted">' + cnt.busy + ' open with other engineers now</span>' : '') + '</div>' +
+      (!VIEW ? '<div class="form" style="margin-top:10px"><div class="f"><label for="rvF">Upload service reports received by email (PDF)</label><input type="file" id="rvF" accept="application/pdf,.pdf" multiple></div></div>' +
+        '<div style="margin-top:6px">' + (apCanEdit() ? '<button class="btn" id="rvMiss">⬇ SRs without a dashboard report (Excel)</button>' + (profile.role === 'admin' ? ' <button class="btn" id="rvEm">⬇ Email reports list (Excel)</button>' : '') : '') + ' <span class="status" id="rvSt0"></span></div><div id="rvPend"></div><div class="status" id="rvSt1"></div>' : '') + '</div>';
+    // filters
+    h += '<div class="filters" style="margin:12px 0 8px;padding:0"><div class="f"><label for="svoType">Type</label><select id="svoType">' + o('', 'All', f.type) + o('svc', 'Phone report', f.type) + o('ext', 'Email PDF', f.type) + '</select></div>' +
+      '<div class="f"><label for="svoTr">Trade</label><select id="svoTr">' + o('', 'All', f.trade) + o('Civil', 'Civil', f.trade) + o('MEP', 'MEP', f.trade) + o('none', 'Unassigned', f.trade) + '</select></div>' +
+      '<div class="f"><label for="svoRv">Review</label><select id="svoRv">' + o('', 'All', f.rv) + o('pending', 'Waiting review', f.rv) + o('approved', 'Approved', f.rv) + o('returned', 'Returned', f.rv) + '</select></div>' +
+      '<div class="f"><label for="svoMx">Maximo</label><select id="svoMx">' + o('', 'All', f.mx) + o('need', 'Needs close (download)', f.mx) + o('closed', 'Closed (COMP/CLOSE/CAN)', f.mx) + o('uploaded', 'Marked uploaded', f.mx) + '</select></div>' +
+      '<div class="f"><label for="svoOw">Supervisor</label><select id="svoOw">' + o('', 'All', f.own) + owners.map(function (x) { return o(x, x, f.own); }).join('') + '</select></div>' +
+      '<div class="f"><label for="svoSt">Report</label><select id="svoSt">' + o('', 'All', f.st) + o('signed', 'Done (signed / PDF)', f.st) + o('wait', 'Waiting for customer', f.st) + o('draft', 'Drafts', f.st) + '</select></div>' +
+      '<div class="f"><label for="svoQ">Search</label><input id="svoQ" type="search" value="' + esc(f.q) + '" placeholder="SR, location, supervisor"></div></div>';
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn primary" id="svoZip"' + (nsel ? '' : ' disabled') + '>⬇ Download approved (' + nsel + ')</button>' + (apCanEdit() ? '<button class="btn" id="svoMxOn"' + (nsel ? '' : ' disabled') + '>Mark uploaded to Maximo</button><button class="btn" id="svoMxOff"' + (nsel ? '' : ' disabled') + '>Undo uploaded</button><button class="btn" id="svoXl" title="Phone reports in the list with all details">⬇ Report details (Excel)</button>' : '') + '<span class="status" id="svoSt2"></span></div>';
+    h += '<div class="tw" style="max-height:520px"><table class="t"><thead><tr><th><input type="checkbox" id="svoAll" aria-label="Select all"></th><th>SR</th><th>Type</th><th>Trade</th><th>Supervisor</th><th>Report</th><th>Review</th><th>Maximo</th><th></th></tr></thead><tbody>' +
+      list.slice(0, 400).map(function (u) {
+        var r = u.raw, o2 = svoCm(u.sr) || {}, tr = svoTrade(u.sr), mx = svoMx(u.sr), kstr = skey(u);
+        var stl = u.kind === 'ext' ? '<span class="pill avg">PDF</span>' : { signed: '<span class="pill good">Signed</span>', sent: '<span class="pill avg">Link sent</span>', ready: '<span class="pill avg">Ready</span>', draft: '<span class="pill na">Draft</span>' }[u.status];
+        var mxCell = (u.kind === 'svc' && r.mx_at ? '✓ uploaded' : (mx ? esc(mx) + (svoMxDlClosed(u.sr) ? ' <span class="muted">(closed)</span>' : '') : '—'));
+        return '<tr><td><input type="checkbox" data-svo="' + esc(kstr) + '"' + (SVO.sel[kstr] ? ' checked' : '') + ' aria-label="Select ' + esc(u.sr) + '"></td><td>' + esc(u.sr) + '</td><td>' + (u.kind === 'ext' ? 'Email PDF' : 'Phone') + '</td><td>' + (tr || '<span class="muted">—</span>') + '</td><td>' + esc(u.owner || '') + '<div class="muted" style="font-size:.72rem">' + esc(String(o2.locd || '').replace(/_/g, ' · ').slice(0, 40)) + '</div></td><td>' + stl + '</td><td>' + svoRvCell(u) + '</td><td>' + mxCell + '</td>' +
+          '<td style="white-space:nowrap">' + (u.kind === 'ext' ? '<button class="btn xs" data-sveo="' + r.id + '">Open</button>' : '<button class="btn xs" data-svp="' + esc(u.sr) + '">PDF</button>') +
+          (apCanEdit() && u.kind === 'svc' ? (u.status !== 'draft' ? ' <button class="btn xs" data-svr="' + esc(u.sr) + '" title="Back to the supervisor as a draft">Re-open</button>' : '') + ' <button class="btn xs danger" data-svd="' + esc(u.sr) + '">Delete</button>' : '') +
+          (apCanEdit() && u.kind === 'ext' && u.rv !== 'approved' ? ' <button class="btn xs danger" data-sved="' + r.id + '">Delete</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' + (list.length > 400 ? '<p class="muted">Showing 400 of ' + list.length + '. Use the filters.</p>' : '') + (!list.length ? '<p class="muted">No reports for these filters.</p>' : '');
+    el.innerHTML = h;
     var re = function () { SVO.sel = {}; svoDraw(); };
+    $('#svoType').onchange = function (e) { SVO.f.type = e.target.value; re(); }; $('#svoTr').onchange = function (e) { SVO.f.trade = e.target.value; re(); };
     $('#svoSt').onchange = function (e) { SVO.f.st = e.target.value; re(); }; $('#svoOw').onchange = function (e) { SVO.f.own = e.target.value; re(); }; $('#svoMx').onchange = function (e) { SVO.f.mx = e.target.value; re(); }; $('#svoRv').onchange = function (e) { SVO.f.rv = e.target.value; re(); };
     var qt; $('#svoQ').oninput = function (e) { clearTimeout(qt); qt = setTimeout(function () { SVO.f.q = e.target.value; svoDraw(); var x = $('#svoQ'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 300); };
+    var rg = $('#svoRvGo'); if (rg) rg.onclick = function () { rvStart(''); };
+    var fi = $('#rvF'); if (fi) fi.onchange = function (e) { rvFiles(Array.prototype.slice.call(e.target.files || []), e.target); };
+    var mb = $('#rvMiss'); if (mb) mb.onclick = function () { rvMissXlsx(mb); }; var eb = $('#rvEm'); if (eb) eb.onclick = function () { rvEmailXlsx(eb); };
     svcAll('[data-svo]').forEach(function (c) { c.onchange = function () { var s = c.getAttribute('data-svo'); if (c.checked) SVO.sel[s] = 1; else delete SVO.sel[s]; svoDraw(); }; });
-    $('#svoAll').onchange = function (e) { list.slice(0, 400).forEach(function (r) { if (e.target.checked) SVO.sel[r.sr] = 1; else delete SVO.sel[r.sr]; }); svoDraw(); };
-    $('#svoAll').checked = !!list.length && list.slice(0, 400).every(function (r) { return SVO.sel[r.sr]; });
+    $('#svoAll').onchange = function (e) { list.slice(0, 400).forEach(function (u) { var kk = skey(u); if (e.target.checked) SVO.sel[kk] = 1; else delete SVO.sel[kk]; }); svoDraw(); };
+    $('#svoAll').checked = !!list.length && list.slice(0, 400).every(function (u) { return SVO.sel[skey(u)]; });
     var row = function (sr) { return SVO.rows.filter(function (r) { return r.sr === sr; })[0]; };
+    var extById = function (id) { return (SVO.ext || []).filter(function (x) { return String(x.id) === String(id); })[0]; };
     svcAll('[data-svp]').forEach(function (b) { b.onclick = async function () { b.disabled = true; try { var bl = await svcPdf(row(b.getAttribute('data-svp'))); svcSave(bl, 'Service_Report_SR_' + b.getAttribute('data-svp') + '.pdf'); } catch (e) { setMsg('svoSt2', e.message || String(e), 'err'); } b.disabled = false; }; });
-    svcAll('[data-svx]').forEach(function (b) { b.onclick = async function () { b.disabled = true; try { var bl = await svcXlsx(row(b.getAttribute('data-svx'))); svcSave(bl, 'Service_Report_SR_' + b.getAttribute('data-svx') + '.xlsx'); } catch (e) { setMsg('svoSt2', e.message || String(e), 'err'); } b.disabled = false; }; });
-    svcAll('[data-svr]').forEach(function (b) { b.onclick = async function () { if (!confirm('Re-open SR ' + b.getAttribute('data-svr') + '? It goes back to the supervisor as a draft; any customer signature is removed and the customer signs again.')) return; var r = await sb.rpc('svc_withdraw', { p_sr: b.getAttribute('data-svr'), p_action: 'edit' }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); svcOffice(SVO.el); }; });
-    svcAll('[data-svd]').forEach(function (b) { b.onclick = async function () { if (!confirm('Delete the report of SR ' + b.getAttribute('data-svd') + '? This cannot be undone. If it was signed, the SR needs a service report again.')) return; var r = await sb.rpc('svc_withdraw', { p_sr: b.getAttribute('data-svd'), p_action: 'delete' }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); svcOffice(SVO.el); }; });
-    var sel = function () { var S = list.filter(function (r) { return SVO.sel[r.sr]; }); if (profile && profile.role === 'operator') { var nb = S.filter(function (r) { return !svoRvOk(r); }).length; if (nb) setMsg('svoSt2', nb + ' selected report(s) are not approved by the engineer yet — skipped.', 'err'); S = S.filter(svoRvOk); } return S; };
-    var sx = $('#svoXl'); if (sx) sx.onclick = function () { svoXlsx(svoList(), sx); };
-    $('#svoZip').onclick = async function () {
-      var b = this, S = sel(); if (!S.length) return; b.disabled = true;
-      try {
-        await svcLib('zip', function () { return !!window.JSZip; }); var z = new JSZip();
-        for (var i = 0; i < S.length; i++) { setMsg('svoSt2', 'Preparing PDF ' + (i + 1) + ' of ' + S.length + '…'); z.file('Service_Report_SR_' + S[i].sr + '.pdf', await svcPdf(S[i])); }
-        svcSave(await z.generateAsync({ type: 'blob' }), 'Service_Reports_' + svcDubaiDay() + '_' + S.length + '.zip'); setMsg('svoSt2', S.length + ' PDFs downloaded.', 'ok');
-      } catch (e) { setMsg('svoSt2', e.message || String(e), 'err'); }
-      b.disabled = false;
+    svcAll('[data-sveo]').forEach(function (b) { b.onclick = function () { rvPdfView(extById(b.getAttribute('data-sveo'))); }; });
+    svcAll('[data-svr]').forEach(function (b) { b.onclick = async function () { if (!confirm('Re-open SR ' + b.getAttribute('data-svr') + '? It goes back to the supervisor as a draft; the customer signs again.')) return; var r = await sb.rpc('svc_withdraw', { p_sr: b.getAttribute('data-svr'), p_action: 'edit' }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); svcOffice(SVO.el); }; });
+    svcAll('[data-svd]').forEach(function (b) { b.onclick = async function () { if (!confirm('Delete the report of SR ' + b.getAttribute('data-svd') + '? This cannot be undone.')) return; var r = await sb.rpc('svc_withdraw', { p_sr: b.getAttribute('data-svd'), p_action: 'delete' }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); svcOffice(SVO.el); }; });
+    svcAll('[data-sved]').forEach(function (b) { b.onclick = async function () { var x = extById(b.getAttribute('data-sved')); if (!confirm('Delete the email PDF of SR ' + x.sr + '?')) return; var r = await sb.rpc('ext_delete', { p_id: x.id }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); svcOffice(SVO.el); }; });
+    var sx = $('#svoXl'); if (sx) sx.onclick = function () { svoXlsx(svoList().filter(function (u) { return u.kind === 'svc'; }).map(function (u) { return u.raw; }), sx); };
+    // selected approved reports, skipping closed-in-Maximo (COMP/CLOSE/CAN); operator: approved only
+    var selDl = function () {
+      var S = list.filter(function (u) { return SVO.sel[skey(u)]; });
+      var notAppr = S.filter(function (u) { return !svoApproved(u); }).length;
+      var closed = S.filter(function (u) { return svoApproved(u) && svoMxDlClosed(u.sr); }).length;
+      S = S.filter(function (u) { return svoApproved(u) && !svoMxDlClosed(u.sr); });
+      var note = []; if (notAppr) note.push(notAppr + ' not approved'); if (closed) note.push(closed + ' already closed in Maximo');
+      if (note.length) setMsg('svoSt2', 'Skipped: ' + note.join(', ') + '.', closed && !notAppr ? 'ok' : 'err');
+      return S;
     };
-    var mark = async function (on) { var S = sel().filter(function (r) { return r.status === 'signed'; }).map(function (r) { return r.sr; }); if (!S.length) return setMsg('svoSt2', 'Select signed reports.', 'err'); var r = await sb.rpc('svc_mx_mark', { p_srs: S, p_on: on }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); SVO.rows.forEach(function (x) { if (S.indexOf(x.sr) >= 0) x.mx_at = on ? new Date().toISOString() : null; }); SVO.sel = {}; svoDraw(); setMsg('svoSt2', r.data + ' report(s) updated.', 'ok'); };
-    $('#svoMxOn').onclick = function () { mark(true); }; $('#svoMxOff').onclick = function () { mark(false); };
+    $('#svoZip').onclick = async function () {
+      var b = this, S = selDl(); if (!S.length) return; b.disabled = true;
+      try {
+        var extDl = [];
+        if (S.length === 1) {
+          var u0 = S[0]; if (u0.kind === 'svc') svcSave(await svcPdf(u0.raw), 'Service_Report_SR_' + u0.sr + '.pdf'); else { svcSave(await rvPdfBlob(u0.raw.path), u0.sr + '.pdf'); extDl.push(u0.raw.id); }
+        } else {
+          await svcLib('zip', function () { return !!window.JSZip; }); var z = new JSZip(), used = {};
+          for (var i = 0; i < S.length; i++) { setMsg('svoSt2', 'Preparing ' + (i + 1) + ' of ' + S.length + '…'); var nm = S[i].sr, kk = 2; while (used[nm]) nm = S[i].sr + '_' + (kk++); used[nm] = 1; if (S[i].kind === 'svc') z.file(nm + '.pdf', await svcPdf(S[i].raw)); else { z.file(nm + '.pdf', await rvPdfBlob(S[i].raw.path)); extDl.push(S[i].raw.id); } }
+          svcSave(await z.generateAsync({ type: 'blob' }), 'Service_Reports_' + svcDubaiDay() + '_' + S.length + '.zip');
+        }
+        if (extDl.length) { try { await sb.rpc('ext_mark_dl', { p_ids: extDl, p_on: true }); } catch (e) { } }
+        SVO.sel = {}; await svcOffice(SVO.el); setMsg('svoSt2', S.length + ' report(s) downloaded.', 'ok');
+      } catch (e) { b.disabled = false; setMsg('svoSt2', e.message || String(e), 'err'); }
+    };
+    var mark = async function (on) {
+      var S = list.filter(function (u) { return SVO.sel[skey(u)] && u.kind === 'svc' && u.raw.status === 'signed'; }).map(function (u) { return u.sr; });
+      if (!S.length) return setMsg('svoSt2', 'Select phone reports (email PDFs are marked when downloaded).', 'err');
+      var r = await sb.rpc('svc_mx_mark', { p_srs: S, p_on: on }); if (r.error) return setMsg('svoSt2', r.error.message, 'err');
+      SVO.rows.forEach(function (x) { if (S.indexOf(x.sr) >= 0) x.mx_at = on ? new Date().toISOString() : null; }); SVO.sel = {}; svoDraw(); setMsg('svoSt2', r.data + ' report(s) updated.', 'ok');
+    };
+    var mon = $('#svoMxOn'); if (mon) mon.onclick = function () { mark(true); }; var moff = $('#svoMxOff'); if (moff) moff.onclick = function () { mark(false); };
   }
   function svcSave(blob, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
   // photo -> data URL for a PDF. Primary way: load it in an <img> (the passive way the office network allows, like
@@ -3382,7 +3474,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.81';
+  var DM_VER = 'v4.82';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -4812,7 +4904,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
       try { for (var k = 0; k < items.length; k += 100) { var r = await sb.rpc('ext_add', { p_items: items.slice(k, k + 100) }); if (r.error) throw r.error; } }
       catch (e) { b.disabled = false; return setMsg('rvSt1', 'Not saved: ' + (e.message || e), 'err'); }
-      RV.pend = null; await rvOffice(RV.el); setMsg('rvSt1', items.length + ' PDF(s) uploaded — waiting for the engineer review.' + (bad ? ' ' + bad + ' failed (too large or not a PDF).' : ''), bad ? 'err' : 'ok');
+      RV.pend = null; await (document.getElementById('svcOff') ? svcOffice(document.getElementById('svcOff')) : rvOffice(RV.el)); setMsg('rvSt1', items.length + ' PDF(s) uploaded — waiting for the engineer review.' + (bad ? ' ' + bad + ' failed (too large or not a PDF).' : ''), bad ? 'err' : 'ok');
     };
   }
   async function rvPdfView(x) {
@@ -4852,7 +4944,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var ov = document.createElement('div'); ov.className = 'ppo-ov'; document.body.appendChild(ov);
     var done = 0, url = null, busy = false, cur = null, left = 0, beat = null, skip = [], undo = [];
     var stopBeat = function () { if (beat) { clearInterval(beat); beat = null; } };
-    var close = function () { try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { }); } catch (e) { } stopBeat(); if (cur) sb.rpc('rv_release', { p_kind: cur.k, p_key: String(cur.k === 'svc' ? cur.r.sr : cur.r.id) }).then(function () { }, function () { }); cur = null; document.removeEventListener('keydown', key); ov.remove(); if (url) URL.revokeObjectURL(url); rvOffice(RV.el); if (SVO.el && document.body.contains(SVO.el)) svcOffice(SVO.el); };
+    var close = function () { try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { }); } catch (e) { } stopBeat(); if (cur) sb.rpc('rv_release', { p_kind: cur.k, p_key: String(cur.k === 'svc' ? cur.r.sr : cur.r.id) }).then(function () { }, function () { }); cur = null; document.removeEventListener('keydown', key); ov.remove(); if (url) URL.revokeObjectURL(url); if (SVO.el && document.body.contains(SVO.el)) svcOffice(SVO.el); else if (RV.el) rvOffice(RV.el); };
     var next = async function () {
       stopBeat(); cur = null; busy = true;
       if (!ov.querySelector('#rvBody')) ov.innerHTML = '<div class="ppo-box"><div class="notice">Opening the next report…</div></div>'; else ov.querySelector('#rvBody').innerHTML = '<div class="notice">Opening the next report…</div>';
@@ -5750,8 +5842,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     if (!CLOUD) return '<div class="notice" style="margin-top:18px">Service reports are available in the online portal only.</div>';
     if (RAW.reports == null) return section('R', 'Service reports', 'تقارير الخدمة', '', '<div class="notice">Service reports are not set up yet. The administrator needs to run the update <b>8_SQL_service_reports.sql</b> in Supabase.</div>');
     var D = reportsCompute(cm), S = reportsSpecs(D), last = syncAge(), stale = !last || Date.now() - last > 3600000;
-    var out = section('R0', 'Service reports from the phones', 'تقارير الخدمة من الهاتف', 'Reports prepared by the labour supervisors on the phone and signed by the customer (on site or by private link). A signed report counts as the service report of the SR. Download the PDF (same layout as the FM Service Report form) or the Excel form, upload it to Maximo, then mark it uploaded.', '<div id="svcOff"><div class="notice">Loading…</div></div>');
-    if (window.DM_CLOUD && window.DM_CLOUD.rvSee && window.DM_CLOUD.rvSee()) out = section('RV', 'Engineer review', 'مراجعة المهندس', 'Every CM service report signed by the customer is checked by an Imdaad engineer before the CAFM operator uploads it to Maximo. Reports received by email (PDF) are uploaded here and checked the same way. Returned reports go back to the supervisor with the engineer\'s note.', '<div id="rvOff"><div class="notice">Loading…</div></div>') + out;
+    var out = section('R0', 'Service reports & engineer review', 'تقارير الخدمة ومراجعة المهندس', 'All service reports in one list: made by the labour supervisors on the phone, or received by email as PDF and uploaded here. Each is reviewed by the engineer of its trade (Civil / MEP) before the CAFM operator downloads it to close in Maximo.', '<div id="svcOff"><div class="notice">Loading…</div></div>');
     if (['admin', 'operator', 'imdaad_engineer', 'manager'].indexOf(ROLE) >= 0 && !STORE) out += section('RRW', 'Rework list', 'قائمة إعادة التقارير (Rework)', 'SRs that DM sent back (REWORK). Upload the DM list; each SR appears on the phone of its supervisor in the <b>Rework</b> tab with DM\'s comment. A report already signed in the portal is opened again as a draft; when the customer signs again the SR is done here.', '<div id="rwOff"><div class="notice">Loading…</div></div>');
     if (false) out += section('RAP', 'After photos (temporary list)', 'صور بعد التنفيذ (قائمة مؤقتة)', 'Finished SRs where the customer asked for an after photo. Upload the SR list and the before photos; each supervisor sees his SRs on the phone (by his area), adds the after photo and sends it here. Select SRs and download one A4 PDF (before | after, one SR per page).', '<div id="apOff"><div class="notice">Loading…</div></div>');
     out += section('R', 'Service reports', 'تقارير الخدمة', 'A completed SR has a service report when the report is <b>signed by the customer in the portal</b>. Reports received earlier by email or Excel are kept as history. Completed = Final Status closed, excluding not-in-scope / duplicate / cancelled.',
@@ -5788,7 +5879,6 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   function bindReports(cm) {
     if (window.DM_CLOUD && window.DM_CLOUD.svcOffice) window.DM_CLOUD.svcOffice(document.getElementById('svcOff'));
-    if (window.DM_CLOUD && window.DM_CLOUD.rvOffice && document.getElementById('rvOff')) window.DM_CLOUD.rvOffice(document.getElementById('rvOff'));
     if (window.DM_CLOUD && window.DM_CLOUD.apOffice && document.getElementById('apOff')) window.DM_CLOUD.apOffice(document.getElementById('apOff'));
     if (window.DM_CLOUD && window.DM_CLOUD.rwOffice && document.getElementById('rwOff')) window.DM_CLOUD.rwOffice(document.getElementById('rwOff'));
     var sel = $('#repSup'); if (sel) sel.onchange = function () { REPF.sup = sel.value; render(); };
