@@ -3227,7 +3227,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   // trade / Maximo helpers for the combined list
   var SVO_CMAP = null;
   function svoCm(sr) { if (!SVO_CMAP || SVO_CMAP.n !== ((RAWC && RAWC.cm) || []).length) { SVO_CMAP = { n: ((RAWC && RAWC.cm) || []).length, m: {} }; ((RAWC && RAWC.cm) || []).forEach(function (o) { SVO_CMAP.m[o.id] = o; }); } return SVO_CMAP.m[sr] || null; }
-  function svoTrade(sr, raw) { var ov = raw && raw.rv_trade; if (ov) return String(ov).toUpperCase() === 'CIVIL' ? 'Civil' : 'MEP'; var o = svoCm(sr); if (!o) return ''; var k = srKind(o); return k === 'CIVIL' ? 'Civil' : k === 'MEP' ? 'MEP' : ''; }   // '' = unassigned
+  function svoTrade(sr, raw) { var ov = raw && raw.rv_trade; if (ov) return String(ov).toUpperCase() === 'CIVIL' ? 'Civil' : 'MEP'; var o = svoCm(sr); if (!o) return ''; var k = (H().srKind ? H().srKind(o) : ''); return k === 'CIVIL' ? 'Civil' : k === 'MEP' ? 'MEP' : ''; }   // '' = unassigned
   var SVO_DLCLOSED = ['COMP', 'COMPLETE', 'COMPLETED', 'CLOSE', 'CLOSED', 'CAN', 'CANCEL', 'CANCELLED', 'CANCELED'];
   function svoMxDlClosed(sr) { return SVO_DLCLOSED.indexOf(svoMx(sr)) >= 0; }   // COMP / CLOSE / CAN -> no download needed
   function svoIsOp() { return !!(profile && profile.role === 'operator'); }
@@ -3509,7 +3509,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.86';
+  var DM_VER = 'v4.87';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -8496,7 +8496,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   window.DMApp = {
     start: function (raw, ctx) { RAW = raw; CFG = initCfg(raw); ROLE = ctx.role; PERMS = ctx.perms; USER = ctx.user; STORE = !!ctx.store; boot(); },
-    h: { labSup: function (o) { try { return labSup(o); } catch (e) { return ''; } }, fmt: fmt, dstr: dstr, iso: iso, esc: esc, panel: panel, section: section, setSt: setSt, toast: toast, readWorkbook: readWorkbook, count: count, pct: pct, fp: fp,
+    h: { labSup: function (o) { try { return labSup(o); } catch (e) { return ''; } }, srKind: function (o) { try { return srKind(o); } catch (e) { return ''; } }, fmt: fmt, dstr: dstr, iso: iso, esc: esc, panel: panel, section: section, setSt: setSt, toast: toast, readWorkbook: readWorkbook, count: count, pct: pct, fp: fp,
       tabs: function () { return TABS; }, supNames: function () { var m = Object.assign({}, RM_CIVIL_DEF, (RMCFG && RMCFG.civil) || {}), n = {}; Object.keys(m).forEach(function (z) { if (m[z]) n[m[z]] = 1; }); CM.forEach(function (o) { if (o.st === 'O' && srKind(o) === 'MEP' && o.sup) n[o.sup] = 1; }); return Object.keys(n).sort(); }, cm: function () { return CM; }, cut: function () { return CUT; }, snapDetail: snapDetail, raw: function () { return RAW; }, cfg: function () { return CFG; }, render: function () { render(); }, clone: clone, saveFile: saveFile, kind: function (o) { return srKind(o); }, owner: function (o) { return labSup(o); } }
   };
   if (!CLOUD) { if (typeof Chart === 'undefined') { window.addEventListener('load', boot); } else boot(); }
