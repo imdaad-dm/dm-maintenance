@@ -3219,14 +3219,10 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       if (pr.error && /rv_status|rv_name|rv_at|rv_note/.test(pr.error.message || '')) { lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at,prepared_name'; pr = await sb.from('svc_reports').select(lite).limit(1); }
       if (pr.error && /prepared_name/.test(pr.error.message || '')) { lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at'; }
       if (pr.error) throw pr.error;
-      // one light query, newest first (no deep offset). Covers every current report; grows the cap if ever hit.
-      var cap = 12000, r1 = await sb.from('svc_reports').select(lite).order('updated_at', { ascending: false }).limit(cap); if (r1.error) throw r1.error;
-      var byId = {}; (r1.data || []).forEach(function (x) { byId[x.sr] = x; });
-      if ((r1.data || []).length >= cap) {   // very large table: still make sure nothing actionable is missed
-        try { var r2 = await sb.from('svc_reports').select(lite).eq('status', 'signed').eq('rv_status', 'pending').limit(5000); (r2.data || []).forEach(function (x) { byId[x.sr] = x; }); } catch (e) { }
-        try { var r3 = await sb.from('svc_reports').select(lite).eq('rv_status', 'approved').is('mx_at', null).limit(8000); (r3.data || []).forEach(function (x) { byId[x.sr] = x; }); } catch (e) { }
-      }
-      SVO.rows = Object.keys(byId).map(function (k) { return byId[k]; }); SVO.full = SVO.full || {};
+      // page through all rows (light columns only, so it stays fast). Supabase caps a single request at ~1000 rows, so we must page.
+      var rows = [];
+      for (var f = 0; f <= 60000; f += 1000) { var r = await sb.from('svc_reports').select(lite).order('updated_at', { ascending: false }).range(f, f + 999); if (r.error) throw r.error; rows = rows.concat(r.data || []); if ((r.data || []).length < 1000) break; }
+      SVO.rows = rows; SVO.full = SVO.full || {};
     } catch (e) { el.innerHTML = '<div class="notice">' + (/svc_reports|schema cache|does not exist/i.test(e.message || '') ? 'Phone service reports are not set up yet: run the update <b>16_SQL_storage_and_service_reports.sql</b> in Supabase.' : 'Could not load: ' + esc(e.message || e)) + '</div>'; return; }
     svoDraw();   // show the list at once; the rest fills in and redraws
     (async function () {
@@ -3522,7 +3518,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.88';
+  var DM_VER = 'v4.89';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
