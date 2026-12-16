@@ -3197,24 +3197,29 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   function svcDubaiDay(t) { return new Date((t ? Date.parse(t) : Date.now()) + 4 * 3600e3).toISOString().slice(0, 10); }
   async function svcOffice(el) {
     if (!el) return; SVO.el = el;
-    el.innerHTML = '<div class="notice">Loading reports from the phones…</div>';
+    el.innerHTML = '<div class="notice">Loading reports…</div>';
+    // light columns only; fetch full details on demand. Use LIMIT, never deep offset paging (that gets slow on big tables).
+    var lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at,prepared_name,rv_status,rv_name,rv_at,rv_note,rv_trade';
     try {
-      // light columns only (no data / photos / cust blobs) so the list opens fast; full details are fetched on demand for PDF / download
-      var lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at,prepared_name,rv_status,rv_name,rv_at,rv_note,rv_trade';
       var pr = await sb.from('svc_reports').select(lite).limit(1);
       if (pr.error && /rv_trade/.test(pr.error.message || '')) { lite = lite.replace(',rv_trade', ''); pr = await sb.from('svc_reports').select(lite).limit(1); }
       if (pr.error && /rv_status|rv_name|rv_at|rv_note/.test(pr.error.message || '')) { lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at,prepared_name'; pr = await sb.from('svc_reports').select(lite).limit(1); }
       if (pr.error && /prepared_name/.test(pr.error.message || '')) { lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at'; }
-      var rows = [];
-      for (var f = 0; ; f += 1000) { var r = await sb.from('svc_reports').select(lite).order('updated_at', { ascending: false }).range(f, f + 999); if (r.error) throw r.error; rows = rows.concat(r.data || []); if ((r.data || []).length < 1000) break; }
-      SVO.rows = rows; SVO.full = {};
-      try { var sg = await sb.from('svc_settings').select('uid,sig_path'); SVO.sig = {}; (sg.data || []).forEach(function (x) { if (x.sig_path) SVO.sig[x.uid] = x.sig_path; }); } catch (e) { SVO.sig = {}; }
-      // email PDFs (engineer review) and the review counts for the one combined list
+      if (pr.error) throw pr.error;
+      var byId = {}, add = function (arr) { (arr || []).forEach(function (x) { byId[x.sr] = x; }); };
+      var r1 = await sb.from('svc_reports').select(lite).order('updated_at', { ascending: false }).limit(2500); if (r1.error) throw r1.error; add(r1.data);   // recent window
+      try { var r2 = await sb.from('svc_reports').select(lite).eq('status', 'signed').eq('rv_status', 'pending').limit(3000); if (!r2.error) add(r2.data); } catch (e) { }   // all waiting review
+      try { var r3 = await sb.from('svc_reports').select(lite).eq('rv_status', 'approved').is('mx_at', null).limit(5000); if (!r3.error) add(r3.data); } catch (e) { }   // approved, still to close in Maximo
+      SVO.rows = Object.keys(byId).map(function (k) { return byId[k]; }); SVO.full = SVO.full || {};
+    } catch (e) { el.innerHTML = '<div class="notice">' + (/svc_reports|schema cache|does not exist/i.test(e.message || '') ? 'Phone service reports are not set up yet: run the update <b>16_SQL_storage_and_service_reports.sql</b> in Supabase.' : 'Could not load: ' + esc(e.message || e)) + '</div>'; return; }
+    svoDraw();   // show the list at once; the rest fills in and redraws
+    (async function () {
+      try { var sg = await sb.from('svc_settings').select('uid,sig_path'); SVO.sig = {}; (sg.data || []).forEach(function (x) { if (x.sig_path) SVO.sig[x.uid] = x.sig_path; }); } catch (e) { SVO.sig = SVO.sig || {}; }
       try { var ex = await sb.rpc('ext_list'); SVO.ext = ex.error ? [] : (ex.data || []); } catch (e) { SVO.ext = []; }
       try { var cn = await sb.rpc('rv_counts'); SVO.cnt = cn.error ? null : (cn.data || null); } catch (e) { SVO.cnt = null; }
-      RV.ext = SVO.ext; RV.last = {}; SVO.ext.forEach(function (x) { var l = RV.last[x.sr]; if (!l || String(x.up_at) > String(l.up_at)) RV.last[x.sr] = x; });   // keep the review helpers (Excel export, PDF read) in sync
-    } catch (e) { el.innerHTML = '<div class="notice">' + (/svc_reports|schema cache|does not exist/i.test(e.message || '') ? 'Phone service reports are not set up yet: run the update <b>16_SQL_storage_and_service_reports.sql</b> in Supabase.' : 'Could not load: ' + esc(e.message || e)) + '</div>'; return; }
-    svoDraw();
+      RV.ext = SVO.ext; RV.last = {}; (SVO.ext || []).forEach(function (x) { var l = RV.last[x.sr]; if (!l || String(x.up_at) > String(l.up_at)) RV.last[x.sr] = x; });
+      if (SVO.el === el && document.body.contains(el)) svoDraw();
+    })();
   }
   // trade / Maximo helpers for the combined list
   var SVO_CMAP = null;
@@ -3501,7 +3506,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.84';
+  var DM_VER = 'v4.85';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
