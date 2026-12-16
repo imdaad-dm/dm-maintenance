@@ -3199,10 +3199,15 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     if (!el) return; SVO.el = el;
     el.innerHTML = '<div class="notice">Loading reports from the phones…</div>';
     try {
+      // light columns only (no data / photos / cust blobs) so the list opens fast; full details are fetched on demand for PDF / download
+      var lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at,prepared_name,rv_status,rv_name,rv_at,rv_note,rv_trade';
+      var pr = await sb.from('svc_reports').select(lite).limit(1);
+      if (pr.error && /rv_trade/.test(pr.error.message || '')) { lite = lite.replace(',rv_trade', ''); pr = await sb.from('svc_reports').select(lite).limit(1); }
+      if (pr.error && /rv_status|rv_name|rv_at|rv_note/.test(pr.error.message || '')) { lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at,prepared_name'; pr = await sb.from('svc_reports').select(lite).limit(1); }
+      if (pr.error && /prepared_name/.test(pr.error.message || '')) { lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at'; }
       var rows = [];
-      var svoCols = 'sr,uid,owner,status,data,photos,sup_sig,cust,sent_at,created_at,updated_at,signed_at,mx_at,prepared_name,rv_status,rv_name,rv_at,rv_note';
-      for (var f = 0; ; f += 1000) { var r = await sb.from('svc_reports').select(svoCols).order('updated_at', { ascending: false }).range(f, f + 999); if (r.error && /rv_/.test(r.error.message || '')) { svoCols = svoCols.replace(/,rv_status,rv_name,rv_at,rv_note/, ''); r = await sb.from('svc_reports').select(svoCols).order('updated_at', { ascending: false }).range(f, f + 999); } if (r.error && /prepared_name/.test(r.error.message || '')) r = await sb.from('svc_reports').select('sr,uid,owner,status,data,photos,sup_sig,cust,sent_at,created_at,updated_at,signed_at,mx_at').order('updated_at', { ascending: false }).range(f, f + 999); if (r.error) throw r.error; rows = rows.concat(r.data || []); if ((r.data || []).length < 1000) break; }
-      SVO.rows = rows;
+      for (var f = 0; ; f += 1000) { var r = await sb.from('svc_reports').select(lite).order('updated_at', { ascending: false }).range(f, f + 999); if (r.error) throw r.error; rows = rows.concat(r.data || []); if ((r.data || []).length < 1000) break; }
+      SVO.rows = rows; SVO.full = {};
       try { var sg = await sb.from('svc_settings').select('uid,sig_path'); SVO.sig = {}; (sg.data || []).forEach(function (x) { if (x.sig_path) SVO.sig[x.uid] = x.sig_path; }); } catch (e) { SVO.sig = {}; }
       // email PDFs (engineer review) and the review counts for the one combined list
       try { var ex = await sb.rpc('ext_list'); SVO.ext = ex.error ? [] : (ex.data || []); } catch (e) { SVO.ext = []; }
@@ -3214,7 +3219,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   // trade / Maximo helpers for the combined list
   var SVO_CMAP = null;
   function svoCm(sr) { if (!SVO_CMAP || SVO_CMAP.n !== ((RAWC && RAWC.cm) || []).length) { SVO_CMAP = { n: ((RAWC && RAWC.cm) || []).length, m: {} }; ((RAWC && RAWC.cm) || []).forEach(function (o) { SVO_CMAP.m[o.id] = o; }); } return SVO_CMAP.m[sr] || null; }
-  function svoTrade(sr) { var o = svoCm(sr); if (!o) return ''; var k = srKind(o); return k === 'CIVIL' ? 'Civil' : k === 'MEP' ? 'MEP' : ''; }   // '' = unassigned (AD-HOC or not in the tracker)
+  function svoTrade(sr, raw) { var ov = raw && raw.rv_trade; if (ov) return String(ov).toUpperCase() === 'CIVIL' ? 'Civil' : 'MEP'; var o = svoCm(sr); if (!o) return ''; var k = srKind(o); return k === 'CIVIL' ? 'Civil' : k === 'MEP' ? 'MEP' : ''; }   // '' = unassigned
   var SVO_DLCLOSED = ['COMP', 'COMPLETE', 'COMPLETED', 'CLOSE', 'CLOSED', 'CAN', 'CANCEL', 'CANCELLED', 'CANCELED'];
   function svoMxDlClosed(sr) { return SVO_DLCLOSED.indexOf(svoMx(sr)) >= 0; }   // COMP / CLOSE / CAN -> no download needed
   function svoIsOp() { return !!(profile && profile.role === 'operator'); }
@@ -3225,6 +3230,26 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     (SVO.rows || []).forEach(function (r) { out.push({ kind: 'svc', sr: r.sr, raw: r, rv: r.status === 'signed' ? (r.rv_status || '') : '', status: r.status, owner: r.owner || (r.data && r.data.team) || '', at: r.signed_at || r.updated_at }); });
     (SVO.ext || []).forEach(function (x) { if (x.why) return; out.push({ kind: 'ext', sr: x.sr, raw: x, rv: x.rv_status || '', status: 'pdf', owner: x.up_name ? 'Email · ' + x.up_name : 'Email PDF', at: x.up_at }); });
     return out;
+  }
+  // transfer one report between trades (Civil <-> MEP) so the right engineer reviews it
+  function rvTransferTrade(sr, curTrade, after) {
+    var ov = document.createElement('div'); ov.className = 'ppo-ov';
+    ov.innerHTML = '<div class="ppo-box" style="width:min(420px,100%)" role="dialog" aria-modal="true"><div style="display:flex;justify-content:space-between;align-items:center"><b>Transfer SR ' + esc(sr) + '</b><button class="btn xs" data-x="1" aria-label="Close">✕</button></div><p class="muted" style="margin:6px 0 10px">Current trade: <b>' + esc(curTrade || 'Unassigned') + '</b>. Send this report to the engineer of:</p><div style="display:flex;gap:8px"><button class="btn' + (curTrade !== 'Civil' ? ' primary' : '') + '" data-tt="CIVIL">Civil</button><button class="btn' + (curTrade !== 'MEP' ? ' primary' : '') + '" data-tt="MEP">MEP</button></div><div class="status" id="ttSt"></div></div>';
+    document.body.appendChild(ov);
+    var close = function () { ov.remove(); }; ov.querySelector('[data-x]').onclick = close; ov.onclick = function (e) { if (e.target === ov) close(); };
+    svcAll('[data-tt]').forEach(function (b) { b.onclick = async function () { var t = b.getAttribute('data-tt'); setMsg('ttSt', 'Saving…'); var r = await sb.rpc('rv_set_trade', { p_sr: sr, p_trade: t }); if (r.error) return setMsg('ttSt', /rv_set_trade|does not exist/i.test(r.error.message || '') ? 'Run the update 54 in Supabase first.' : r.error.message, 'err'); close(); if (after) after(t); }; });
+  }
+  // full report (data / photos / cust) fetched only when needed (PDF, Excel, download)
+  async function svoFullRow(sr) {
+    if (SVO.full && SVO.full[sr]) return SVO.full[sr];
+    var r = await sb.from('svc_reports').select('sr,uid,owner,status,data,photos,sup_sig,cust,signed_at,created_at,updated_at,mx_at,prepared_name').eq('sr', sr).maybeSingle();
+    if (r.error || !r.data) throw new Error('Could not load SR ' + sr + (r.error ? ': ' + r.error.message : ''));
+    (SVO.full = SVO.full || {})[sr] = r.data; return r.data;
+  }
+  async function svoFullMany(srs, say) {
+    SVO.full = SVO.full || {}; var need = srs.filter(function (s) { return !SVO.full[s]; });
+    for (var i = 0; i < need.length; i += 100) { if (say) say('Loading ' + Math.min(i + 100, need.length) + ' of ' + need.length + '…'); var r = await sb.from('svc_reports').select('sr,uid,owner,status,data,photos,sup_sig,cust,signed_at,created_at,updated_at,mx_at,prepared_name').in('sr', need.slice(i, i + 100)); if (r.error) throw r.error; (r.data || []).forEach(function (x) { SVO.full[x.sr] = x; }); }
+    return srs.map(function (s) { return SVO.full[s]; }).filter(Boolean);
   }
   function svoApproved(u) { return u.kind === 'svc' ? (u.raw.status === 'signed' && u.raw.rv_status === 'approved') : u.rv === 'approved'; }
   function svoDownloaded(u) { return u.kind === 'svc' ? !!u.raw.mx_at : !!u.raw.dl_at; }
@@ -3264,14 +3289,14 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var f = SVO.f, q = f.q.trim().toLowerCase();
     var L = svoUnified().filter(function (u) {
       if (f.type && u.kind !== f.type) return false;
-      if (f.trade) { var tr = svoTrade(u.sr); if (f.trade === 'none' ? tr !== '' : tr !== f.trade) return false; }
+      if (f.trade) { var tr = svoTrade(u.sr, u.raw); if (f.trade === 'none' ? tr !== '' : tr !== f.trade) return false; }
       if (f.own && u.owner !== f.own) return false;
       if (f.st) { if (f.st === 'wait') { if (u.kind !== 'svc' || ['ready', 'sent'].indexOf(u.status) < 0) return false; } else if (f.st === 'draft') { if (u.kind !== 'svc' || u.status !== 'draft') return false; } else if (f.st === 'signed') { if (!(u.kind === 'svc' && u.status === 'signed') && u.kind !== 'ext') return false; } }
       if (f.rv) { if (f.rv === 'pending' && u.rv !== 'pending') return false; if (f.rv === 'approved' && u.rv !== 'approved') return false; if (f.rv === 'returned' && u.rv !== 'returned') return false; }
       if (f.mx === 'need' && !svoNeedsDl(u)) return false;
       if (f.mx === 'closed' && !svoMxDlClosed(u.sr)) return false;
       if (f.mx === 'uploaded' && !svoDownloaded(u)) return false;
-      if (q) { var o = svoCm(u.sr) || {}, d = (u.raw.data) || {}, c = (u.raw.cust) || {}; if ((u.sr + ' ' + (d.loc || o.locd || '') + ' ' + (u.owner || '') + ' ' + (c.name || '') + ' ' + ((d.lines || [])[0] || {}).d).toLowerCase().indexOf(q) < 0) return false; }
+      if (q) { var o = svoCm(u.sr) || {}; if ((u.sr + ' ' + (o.locd || '') + ' ' + (u.owner || '') + ' ' + (o.sum || '')).toLowerCase().replace(/_/g, ' ').indexOf(q) < 0) return false; }
       return true;
     });
     // needs-download view: oldest first
@@ -3282,7 +3307,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     if (u.kind === 'svc' && u.raw.status !== 'signed') return u.raw.rv_status === 'returned' ? '<span class="pill bad" title="' + esc(u.raw.rv_note || '') + '">Returned</span>' : '—';
     if (u.rv === 'approved') return '<span class="pill good">Approved</span>' + (u.raw.rv_name ? '<div class="muted" style="font-size:.72rem">' + esc(u.raw.rv_name) + '</div>' : '');
     if (u.rv === 'returned') return '<span class="pill bad" title="' + esc(u.raw.rv_note || '') + '">Returned</span>';
-    if (u.rv === 'pending') { var tr = svoTrade(u.sr); return '<span class="pill avg">Waiting' + (tr ? ' ' + tr : '') + '</span>'; }
+    if (u.rv === 'pending') { var tr = svoTrade(u.sr, u.raw); return '<span class="pill avg">Waiting' + (tr ? ' ' + tr : '') + '</span>'; }
     return '—';
   }
   function svoDraw() {
@@ -3311,12 +3336,13 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn primary" id="svoZip"' + (nsel ? '' : ' disabled') + '>⬇ Download approved (' + nsel + ')</button>' + (apCanEdit() ? '<button class="btn" id="svoMxOn"' + (nsel ? '' : ' disabled') + '>Mark uploaded to Maximo</button><button class="btn" id="svoMxOff"' + (nsel ? '' : ' disabled') + '>Undo uploaded</button><button class="btn" id="svoXl" title="Phone reports in the list with all details">⬇ Report details (Excel)</button>' : '') + '<span class="status" id="svoSt2"></span></div>';
     h += '<div class="tw" style="max-height:520px"><table class="t"><thead><tr><th><input type="checkbox" id="svoAll" aria-label="Select all"></th><th>SR</th><th>Type</th><th>Trade</th><th>Supervisor</th><th>Report</th><th>Review</th><th>Maximo</th><th></th></tr></thead><tbody>' +
       list.slice(0, 400).map(function (u) {
-        var r = u.raw, o2 = svoCm(u.sr) || {}, tr = svoTrade(u.sr), mx = svoMx(u.sr), kstr = skey(u);
+        var r = u.raw, o2 = svoCm(u.sr) || {}, tr = svoTrade(u.sr, u.raw), mx = svoMx(u.sr), kstr = skey(u);
         var stl = u.kind === 'ext' ? '<span class="pill avg">PDF</span>' : { signed: '<span class="pill good">Signed</span>', sent: '<span class="pill avg">Link sent</span>', ready: '<span class="pill avg">Ready</span>', draft: '<span class="pill na">Draft</span>' }[u.status];
         var mxCell = (u.kind === 'svc' && r.mx_at ? '✓ uploaded' : (mx ? esc(mx) + (svoMxDlClosed(u.sr) ? ' <span class="muted">(closed)</span>' : '') : '—'));
         return '<tr><td><input type="checkbox" data-svo="' + esc(kstr) + '"' + (SVO.sel[kstr] ? ' checked' : '') + ' aria-label="Select ' + esc(u.sr) + '"></td><td>' + esc(u.sr) + '</td><td>' + (u.kind === 'ext' ? 'Email PDF' : 'Phone') + '</td><td>' + (tr || '<span class="muted">—</span>') + '</td><td>' + esc(u.owner || '') + '<div class="muted" style="font-size:.72rem">' + esc(String(o2.locd || '').replace(/_/g, ' · ').slice(0, 40)) + '</div></td><td>' + stl + '</td><td>' + svoRvCell(u) + '</td><td>' + mxCell + '</td>' +
           '<td style="white-space:nowrap">' + (u.kind === 'ext' ? '<button class="btn xs" data-sveo="' + r.id + '">Open</button>' : '<button class="btn xs" data-svp="' + esc(u.sr) + '">PDF</button>') +
           (apCanEdit() && u.kind === 'svc' ? (u.status !== 'draft' ? ' <button class="btn xs" data-svr="' + esc(u.sr) + '" title="Back to the supervisor as a draft">Re-open</button>' : '') + ' <button class="btn xs danger" data-svd="' + esc(u.sr) + '">Delete</button>' : '') +
+          (svoCanReview() && !VIEW && u.rv !== 'approved' ? ' <button class="btn xs" data-svtt="' + esc(u.sr) + '" data-svttc="' + esc(tr) + '" title="Transfer between Civil and MEP">⇄ Trade</button>' : '') +
           (apCanEdit() && u.kind === 'ext' && u.rv !== 'approved' ? ' <button class="btn xs danger" data-sved="' + r.id + '">Delete</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' + (list.length > 400 ? '<p class="muted">Showing 400 of ' + list.length + '. Use the filters.</p>' : '') + (!list.length ? '<p class="muted">No reports for these filters.</p>' : '');
     el.innerHTML = h;
@@ -3332,12 +3358,13 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     $('#svoAll').checked = !!list.length && list.slice(0, 400).every(function (u) { return SVO.sel[skey(u)]; });
     var row = function (sr) { return SVO.rows.filter(function (r) { return r.sr === sr; })[0]; };
     var extById = function (id) { return (SVO.ext || []).filter(function (x) { return String(x.id) === String(id); })[0]; };
-    svcAll('[data-svp]').forEach(function (b) { b.onclick = async function () { b.disabled = true; try { var bl = await svcPdf(row(b.getAttribute('data-svp'))); svcSave(bl, 'Service_Report_SR_' + b.getAttribute('data-svp') + '.pdf'); } catch (e) { setMsg('svoSt2', e.message || String(e), 'err'); } b.disabled = false; }; });
+    svcAll('[data-svp]').forEach(function (b) { b.onclick = async function () { b.disabled = true; try { var sr = b.getAttribute('data-svp'); setMsg('svoSt2', 'Preparing PDF…'); var bl = await svcPdf(await svoFullRow(sr)); svcSave(bl, 'Service_Report_SR_' + sr + '.pdf'); setMsg('svoSt2', 'PDF downloaded.', 'ok'); } catch (e) { setMsg('svoSt2', e.message || String(e), 'err'); } b.disabled = false; }; });
     svcAll('[data-sveo]').forEach(function (b) { b.onclick = function () { rvPdfView(extById(b.getAttribute('data-sveo'))); }; });
     svcAll('[data-svr]').forEach(function (b) { b.onclick = async function () { if (!confirm('Re-open SR ' + b.getAttribute('data-svr') + '? It goes back to the supervisor as a draft; the customer signs again.')) return; var r = await sb.rpc('svc_withdraw', { p_sr: b.getAttribute('data-svr'), p_action: 'edit' }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); svcOffice(SVO.el); }; });
     svcAll('[data-svd]').forEach(function (b) { b.onclick = async function () { if (!confirm('Delete the report of SR ' + b.getAttribute('data-svd') + '? This cannot be undone.')) return; var r = await sb.rpc('svc_withdraw', { p_sr: b.getAttribute('data-svd'), p_action: 'delete' }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); svcOffice(SVO.el); }; });
     svcAll('[data-sved]').forEach(function (b) { b.onclick = async function () { var x = extById(b.getAttribute('data-sved')); if (!confirm('Delete the email PDF of SR ' + x.sr + '?')) return; var r = await sb.rpc('ext_delete', { p_id: x.id }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); svcOffice(SVO.el); }; });
-    var sx = $('#svoXl'); if (sx) sx.onclick = function () { svoXlsx(svoList().filter(function (u) { return u.kind === 'svc'; }).map(function (u) { return u.raw; }), sx); };
+    svcAll('[data-svtt]').forEach(function (b) { b.onclick = function () { rvTransferTrade(b.getAttribute('data-svtt'), b.getAttribute('data-svttc'), function () { svcOffice(SVO.el); }); }; });
+    var sx = $('#svoXl'); if (sx) sx.onclick = async function () { sx.disabled = true; try { var srs = svoList().filter(function (u) { return u.kind === 'svc'; }).map(function (u) { return u.sr; }); setMsg('svoSt2', 'Loading report details…'); var full = await svoFullMany(srs, function (t) { setMsg('svoSt2', t); }); svoXlsx(full, sx); } catch (e) { setMsg('svoSt2', e.message || String(e), 'err'); } sx.disabled = false; };
     // selected approved reports, skipping closed-in-Maximo (COMP/CLOSE/CAN); operator: approved only
     var selDl = function () {
       var S = list.filter(function (u) { return SVO.sel[skey(u)]; });
@@ -3353,10 +3380,10 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       try {
         var extDl = [];
         if (S.length === 1) {
-          var u0 = S[0]; if (u0.kind === 'svc') svcSave(await svcPdf(u0.raw), 'Service_Report_SR_' + u0.sr + '.pdf'); else { svcSave(await rvPdfBlob(u0.raw.path), u0.sr + '.pdf'); extDl.push(u0.raw.id); }
+          var u0 = S[0]; if (u0.kind === 'svc') svcSave(await svcPdf(await svoFullRow(u0.sr)), 'Service_Report_SR_' + u0.sr + '.pdf'); else { svcSave(await rvPdfBlob(u0.raw.path), u0.sr + '.pdf'); extDl.push(u0.raw.id); }
         } else {
           await svcLib('zip', function () { return !!window.JSZip; }); var z = new JSZip(), used = {};
-          for (var i = 0; i < S.length; i++) { setMsg('svoSt2', 'Preparing ' + (i + 1) + ' of ' + S.length + '…'); var nm = S[i].sr, kk = 2; while (used[nm]) nm = S[i].sr + '_' + (kk++); used[nm] = 1; if (S[i].kind === 'svc') z.file(nm + '.pdf', await svcPdf(S[i].raw)); else { z.file(nm + '.pdf', await rvPdfBlob(S[i].raw.path)); extDl.push(S[i].raw.id); } }
+          for (var i = 0; i < S.length; i++) { setMsg('svoSt2', 'Preparing ' + (i + 1) + ' of ' + S.length + '…'); var nm = S[i].sr, kk = 2; while (used[nm]) nm = S[i].sr + '_' + (kk++); used[nm] = 1; if (S[i].kind === 'svc') z.file(nm + '.pdf', await svcPdf(await svoFullRow(S[i].sr))); else { z.file(nm + '.pdf', await rvPdfBlob(S[i].raw.path)); extDl.push(S[i].raw.id); } }
           svcSave(await z.generateAsync({ type: 'blob' }), 'Service_Reports_' + svcDubaiDay() + '_' + S.length + '.zip');
         }
         if (extDl.length) { try { await sb.rpc('ext_mark_dl', { p_ids: extDl, p_on: true }); } catch (e) { } }
@@ -3474,7 +3501,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.82';
+  var DM_VER = 'v4.84';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -4977,8 +5004,9 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         '<div id="rvBody" style="flex:1;overflow:auto;margin:8px 0;background:#e9edf3;border-radius:8px;padding:8px"><div class="notice">Loading…</div></div>' +
         '<div id="rvRetBox" hidden style="margin-bottom:8px"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' + RV_REASONS.map(function (s, k) { return '<button class="btn xs" data-rr="' + k + '">' + esc(s) + '</button>'; }).join('') + '</div><textarea id="rvNote" rows="2" style="width:100%" placeholder="What must the supervisor correct?" aria-label="Note for the supervisor"></textarea><div style="display:flex;gap:8px;margin-top:6px"><button class="btn danger" id="rvRetGo">↩ Send back to the supervisor</button><button class="btn" id="rvRetNo">Cancel</button></div></div>' +
         (undo.length ? '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:.85rem;background:#ecfdf3;border-radius:6px;padding:4px 8px"><span>✓ SR ' + esc(undo[undo.length - 1].sr) + ' approved</span><button class="btn xs" id="rvUndo" title="Undo the last approval (U)">↶ Undo (U)</button></div>' : '') +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="rvOk" style="min-width:140px">✓ Approve (A)</button><button class="btn danger" id="rvRet">↩ Return (R)</button><button class="btn" id="rvSkip">Skip ›</button>' + (q.k === 'svc' ? '<button class="btn" id="rvPdf">📄 PDF</button>' : '<a class="btn" id="rvNt" target="_blank" rel="noopener">Open in new tab</a>') + '<span class="status" id="rvSt3"></span></div></div>';
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="rvOk" style="min-width:140px">✓ Approve (A)</button><button class="btn danger" id="rvRet">↩ Return (R)</button><button class="btn" id="rvSkip">Skip ›</button>' + (q.k === 'svc' ? '<button class="btn" id="rvPdf">📄 PDF</button>' : '<a class="btn" id="rvNt" target="_blank" rel="noopener">Open in new tab</a>') + '<button class="btn" id="rvTrade" title="Send to the other trade’s engineer">⇄ Trade</button>' + '<span class="status" id="rvSt3"></span></div></div>';
       var ub = ov.querySelector('#rvUndo'); if (ub) ub.onclick = undoLast; rvFull(ov, false); ov.querySelector('#rvFs').onclick = function () { RV.full = !RV.full; rvFull(ov, true); }; ov.querySelector('[data-x]').onclick = close; ov.querySelector('#rvSkip').onclick = function () { skip.push(q.k + ':' + (q.k === 'svc' ? r.sr : r.id)); next(); };
+      var tb = ov.querySelector('#rvTrade'); if (tb) tb.onclick = function () { rvTransferTrade(r.sr, svoTrade(r.sr, r), function () { done++; next(); }); };
       var body = ov.querySelector('#rvBody');
       try {
         if (q.k === 'svc') {
