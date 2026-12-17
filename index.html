@@ -3518,7 +3518,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.89';
+  var DM_VER = 'v4.90';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -8422,7 +8422,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       var ovr = CLOUD && window.DM_CLOUD.srTradeGet ? window.DM_CLOUD.srTradeGet(o.id) : '';
       var effTrade = ovr ? (ovr === 'CIVIL' ? 'Civil' : 'MEP') : tl(o.tr);
       var canTrade = CLOUD && window.DM_CLOUD.srTradeCanSet && window.DM_CLOUD.srTradeCanSet() && !hasReport && !mxClosed;
-      rows.push(['Review trade', esc(effTrade) + (ovr ? ' <span class="muted" style="font-size:.72rem">(changed)</span>' : '') + (canTrade ? ' <button class="btn xs" id="srdTrade" title="Send future report to the Civil or MEP engineer">⇄ Change</button>' : '')]);
+      rows.push(['Trade (routing)', esc(effTrade) + (ovr ? ' <span class="muted" style="font-size:.72rem">(changed)</span>' : '') + (canTrade ? ' <button class="btn xs" id="srdTrade" title="Change Civil / MEP: routes the SR to that trade’s supervisor on the phone and engineer for review">⇄ Change</button>' : '')]);
       if (rep !== undefined) rows.push(['Service report', rep ? '<span class="pill good">' + (rep.src === 'portal' ? 'Signed in the portal' : 'Old report (email)') + '</span>' + (rep.at ? ' ' + esc(dmDxb(rep.at, true)) : '') : '<span class="pill na">Not received</span>']);
       if (CLOUD && window.DM_CLOUD.flagOf && window.DM_CLOUD.flagOf(o.id)) { var fg = window.DM_CLOUD.flagOf(o.id); rows.unshift(['SR status', window.DM_CLOUD.flagPill(o.id) + (fg.note ? '<div class="muted" style="font-size:.8rem">' + esc(fg.note) + '</div>' : '')]); }
       if (rm) rows.push(['RM works', esc([rm.st === 'done' ? 'Completed ' + (rm.doneAt || '') : rm.st === 'inprog' ? 'In progress since ' + (rm.startAt || '') : rm.st === 'sub' || rm.need === 'yes' ? 'Contractor' : 'To do', rm.note || ''].filter(Boolean).join(' · '))]);
