@@ -1192,7 +1192,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
 
   /* ---------- labour supervisor: mobile page (own open works only) ---------- */
-  var SV = { rows: [], f: 'todo', q: '', busy: {}, today: { started: 0, completed: 0 }, mats: [], sheet: null };
+  var SV = { rows: [], f: 'todo', q: '', sig: 'all', busy: {}, today: { started: 0, completed: 0 }, mats: [], sheet: null };
   var SV_UNITS = ['pcs', 'm', 'm²', 'bag', 'kg', 'L', 'gal', 'box', 'roll', 'set', 'sheet', 'tin'];
   var SV_MAT = { requested: ['Materials requested', '', 'avg'], approved: ['Materials approved', '', 'poor'], rejected: ['Materials rejected', '', 'bad'], issued: ['Materials issued', '', 'good'] };
   function svPri(p) { return p === 1 ? ['Emergency', '', 'bad'] : p === 2 ? ['Urgent', '', 'poor'] : ['Routine', '', 'na']; }
@@ -1266,13 +1266,13 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       (!SV.reps && SV.repsErr ? '<button class="sv-repb sv-reperr" id="svRepRetry">⚠ Could not load the list of works that need a service report — tap to try again<span class="sv-meta" style="display:block">' + esc(SV.repsErr).slice(0, 120) + '</span></button>' : '') +
       (SV.reps ? '<button class="sv-repb' + (SV.f === 'rep' ? ' on' : '') + (SV.reps.length ? '' : ' ok') + '" data-f="rep" aria-pressed="' + (SV.f === 'rep') + '">📄 <b>' + SV.reps.length + '</b> completed work' + (SV.reps.length === 1 ? '' : 's') + ' still need a service report' + (SV.reps.length ? ' — tap to see' : ' ✓') + '</button>' : '') +
       (apOn() && SV.ap.length ? '<button class="sv-repb sv-apb' + (SV.f === 'ap' ? ' on' : '') + (apPending() ? '' : ' ok') + '" data-f="ap" aria-pressed="' + (SV.f === 'ap') + '">📷 <b>' + apPending() + '</b> finished work' + (apPending() === 1 ? '' : 's') + ' need an after photo' + (apPending() ? ' — tap to see' : ' ✓') + '</button>' : '') +
-      '<div class="sv-search">' + svAreaSel() + '<input type="search" id="svQ" placeholder="Search SR, location, text" value="' + esc(SV.q) + '"></div>' +
+      '<div class="sv-search">' + svAreaSel() + '<input type="search" id="svQ" placeholder="Search all tabs: SR, location, text" value="' + esc(SV.q) + '"></div>' +
       (isTeam() ? '' : svPushHTML() + '<div id="svEmg">' + svEmgHTML() + '</div>') +
       '<main id="svList" class="sv-list"></main><div id="svSheet"></div><div class="sv-toast" id="svToast" role="status" aria-live="polite"></div></div>';
-    Array.prototype.forEach.call(document.querySelectorAll('.sv-k'), function (b) { b.onclick = function () { SV.f = b.getAttribute('data-f'); svDraw(); }; });
+    Array.prototype.forEach.call(document.querySelectorAll('.sv-k'), function (b) { b.onclick = function () { SV.f = b.getAttribute('data-f'); SV.q = ''; SV.sig = 'all'; svDraw(); }; });
     var rr = $('#svRepRetry'); if (rr) rr.onclick = function () { supervisorApp(); };
     var rw2 = $('#svRwRetry'); if (rw2) rw2.onclick = function () { supervisorApp(); };
-    Array.prototype.forEach.call(document.querySelectorAll('.sv-repb[data-f]'), function (rb) { rb.onclick = function () { var f = rb.getAttribute('data-f'); SV.f = SV.f === f ? (isTeam() ? SV.f : 'todo') : f; svDraw(); }; });
+    Array.prototype.forEach.call(document.querySelectorAll('.sv-repb[data-f]'), function (rb) { rb.onclick = function () { var f = rb.getAttribute('data-f'); SV.f = SV.f === f ? (isTeam() ? SV.f : 'todo') : f; SV.q = ''; SV.sig = 'all'; svDraw(); }; });
     var asel = $('#svArea'); if (asel) asel.onchange = function () { SV.area = asel.value; svDraw(); };
     var qt; $('#svQ').oninput = function (e) { clearTimeout(qt); qt = setTimeout(function () { SV.q = e.target.value; svList(); }, 250); };
     $('#svRef').onclick = supervisorApp; $('#svOut').onclick = signOut;
@@ -1368,7 +1368,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         acts = svLocked(r) ? '<div class="sv-lock">Contractor work — the quotation is with the engineer / DM.</div>'
           : '<div class="sv-q">' + (svD(r).need || svD(r).st != null ? 'Marked for a contractor quotation.' : 'Tracker remark: needs a contractor quotation.') + '</div><div class="sv-btns">' + svBtn('b-no', 'no', 'Change to our team', '', null, busy) + svBtn('b-mat', 'mat', '📦 Materials', '', null, busy) + '</div>';
       } else if (st === 'done') {
-        acts = '<div class="sv-donel">✓ Completed ' + esc(d.doneAt || '') + '</div>' +
+        acts = '<div class="sv-donel">✓ Completed ' + esc(d.doneAt || '') + '</div>' + (svSigTag(r.id) ? '<div style="margin-top:4px">' + svSigTag(r.id) + '</div>' : '') +
           (String(d.doneAt || '').slice(0, 10) === today ? '<div class="sv-btns one">' + svBtn('b-undo', 'undo', '↩ Undo (mistake)', '', null, busy) + '</div>' : '');
       } else {
         if (!v && st === 'todo') acts += '<div class="sv-q">Contractor quotation needed?</div><div class="sv-btns">' + svBtn('b-yes', 'yes', 'Yes – contractor', '', false, busy) + svBtn('b-no', 'no', 'No – our team', '', false, busy) + '</div>';
@@ -1506,7 +1506,38 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     else if (list.length > 200) html += '<p class="sv-empty">Showing 200 of ' + list.length + '. Use search to find others.</p>';
     $('#svList').innerHTML = html;
   }
+  // customer signature state of an SR: 'signed' | 'unsigned' (report started, not signed) | ''
+  function svSig(sr) { if (!svcOn()) return ''; var st = svcOf(sr).st; return st === 'signed' ? 'signed' : (['draft', 'ready', 'sent'].indexOf(st) >= 0 ? 'unsigned' : ''); }
+  function svSigTag(sr) { var s = svSig(sr); return s === 'signed' ? '<span class="svc-pill svc-p-good">✓ Signed by customer</span>' : s === 'unsigned' ? '<span class="svc-pill svc-p-warn">✎ Not signed yet</span>' : ''; }
+  function svGoTo(id, f) { SV.q = ''; SV.sig = 'all'; SV.f = f || 'todo'; svDraw(); setTimeout(function () { var el = document.querySelector('#svList [data-id="' + id + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hl'); setTimeout(function () { el.classList.remove('hl'); }, 2000); } }, 80); }
+  // one search box across all the supervisor's tabs: To do / Working / Done / Contractor / Rework / needs report
+  function svSearchList(q) {
+    var sig = SV.sig || 'all', byId = {};
+    var push = function (id, tab, go, ex) { var e = byId[id] || (byId[id] = { id: id, tabs: [], loc: '', sum: '', area: '', go: go }); if (tab && e.tabs.indexOf(tab) < 0) e.tabs.push(tab); if (ex) for (var k in ex) if (!e[k]) e[k] = ex[k]; };
+    SV.rows.forEach(function (r) { if (!svInArea(r) || flagActive(r.id)) return; var st = svState(r), lab = { todo: 'To do', work: 'Working', done: 'Done', sub: 'Contractor' }[st] || st; push(r.id, lab, st, { loc: r.locd, sum: r.summary, area: r.area }); });
+    (SV.closed || []).forEach(function (r) { if (!svInArea(r)) return; push(r.id, 'Closed', 'closed', { loc: r.locd, sum: r.summary }); });
+    (SV.rw || []).forEach(function (x) { if (svRwDone(x)) return; push(x.id, 'Rework', 'rw', { loc: x.locd, sum: x.memo }); });
+    (SV.reps || []).forEach(function (x) { push(x.id, 'Needs report', 'rep', { loc: x.locd, sum: x.summary }); });
+    var items = Object.keys(byId).map(function (k) { return byId[k]; }).filter(function (e) {
+      if (q && (e.id + ' ' + (e.loc || '') + ' ' + (e.sum || '') + ' ' + (e.area || '')).toLowerCase().replace(/_/g, ' ').indexOf(q) < 0) return false;
+      if (sig === 'signed' && svSig(e.id) !== 'signed') return false;
+      if (sig === 'unsigned' && svSig(e.id) !== 'unsigned') return false;
+      return true;
+    }).sort(function (a, b) { return (+a.id || 0) - (+b.id || 0); });
+    var chip = function (v, t) { return '<button class="svc-tab' + (sig === v ? ' on' : '') + '" data-sig="' + v + '">' + t + '</button>'; };
+    var h = '<div class="svc-tabs" role="tablist" style="margin-bottom:8px">' + chip('all', 'All') + chip('signed', 'Signed') + chip('unsigned', 'Not signed') + '</div>';
+    h += !items.length ? '<p class="sv-empty">No match in To do, Rework or Completed.</p>'
+      : '<div class="sv-meta" style="margin:0 0 6px">' + items.length + ' result(s) across all your tabs</div>' + items.slice(0, 200).map(function (e) {
+        var tabs = e.tabs.map(function (t) { return '<span class="pill na">' + esc(t) + '</span>'; }).join(' ');
+        return '<article class="sv-card sv-srch" data-id="' + esc(e.id) + '" data-go="' + esc(e.id) + '" data-gof="' + esc(e.go) + '"><div class="sv-row"><b class="sv-sr">SR ' + esc(e.id) + '</b> ' + tabs + ' ' + svSigTag(e.id) + '</div><div class="sv-loc">' + esc(String(e.loc || '').replace(/_/g, ' · ')) + '</div><div class="sv-sum2">' + esc(e.sum || '') + '</div><button class="sv-link" data-go2="' + esc(e.id) + '" data-gof="' + esc(e.go) + '">Open ›</button></article>';
+      }).join('');
+    $('#svList').innerHTML = h;
+    Array.prototype.forEach.call(document.querySelectorAll('#svList [data-sig]'), function (b) { b.onclick = function () { SV.sig = b.getAttribute('data-sig'); svList(); }; });
+    Array.prototype.forEach.call(document.querySelectorAll('#svList [data-go2]'), function (b) { b.onclick = function (ev) { ev.stopPropagation(); svGoTo(b.getAttribute('data-go2'), b.getAttribute('data-gof')); }; });
+    Array.prototype.forEach.call(document.querySelectorAll('#svList .sv-srch'), function (c) { c.onclick = function () { svGoTo(c.getAttribute('data-go'), c.getAttribute('data-gof')); }; });
+  }
   function svList() {
+    var gq = (SV.q || '').trim().toLowerCase(); if (gq) return svSearchList(gq);
     if (SV.f === 'rep') return svRepList();
     if (SV.f === 'ap') { $('#svList').innerHTML = apListHTML(); apBindList(); return; }
     if (SV.f === 'closed') return svClosedList();
@@ -3518,7 +3549,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.90';
+  var DM_VER = 'v4.91';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
