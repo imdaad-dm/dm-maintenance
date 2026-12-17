@@ -3307,6 +3307,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   function svoApproved(u) { return u.kind === 'svc' ? (u.raw.status === 'signed' && u.raw.rv_status === 'approved') : u.rv === 'approved'; }
   function svoDownloaded(u) { return u.kind === 'svc' ? !!u.raw.mx_at : !!u.raw.dl_at; }
   function svoNeedsDl(u) { return svoApproved(u) && !svoDownloaded(u) && !svoMxDlClosed(u.sr); }
+  // resumable bulk download: progress (which SRs are done + how many ZIP files saved) is kept in the browser, not on the server
+  function svoJobGet() { try { return JSON.parse(localStorage.getItem('dm_svodl') || 'null'); } catch (e) { return null; } }
+  function svoJobSet(j) { try { localStorage.setItem('dm_svodl', JSON.stringify(j)); } catch (e) { } }
+  function svoJobClear() { try { localStorage.removeItem('dm_svodl'); } catch (e) { } }
+  function svoJobLeft(j) { return j ? j.target.filter(function (k) { return !j.done[k]; }).length : 0; }
   var SVO_MX = null;
   function svoMx(sr) { if (!SVO_MX || SVO_MX.n !== ((RAWC && RAWC.cm) || []).length) { SVO_MX = { n: ((RAWC && RAWC.cm) || []).length, m: {} }; ((RAWC && RAWC.cm) || []).forEach(function (o) { SVO_MX.m[o.id] = String(o.mx || '').trim().toUpperCase(); }); } return SVO_MX.m[sr] || ''; }
   function svoMxClosed(r) { if (r.mx_closed_at) return true; var m = svoMx(r.sr), open = String((RAWC && RAWC.config && RAWC.config.mxOpen) || 'WAPPR|ASSIGNED|PENDING').toUpperCase().split('|'); return !!m && open.indexOf(m) < 0; }
@@ -3372,6 +3377,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var cnt = SVO.cnt || {}, revN = (cnt.svc || 0) + (cnt.ext || 0);
     var list = svoList(), nsel = list.filter(function (u) { return SVO.sel[u.kind + ':' + u.sr] || (u.kind === 'ext' && SVO.sel['ext:' + u.raw.id]); }).length;
     var skey = function (u) { return u.kind === 'ext' ? 'ext:' + u.raw.id : 'svc:' + u.sr; };
+    var dljob = svoJobGet(), dlleft = svoJobLeft(dljob);
     var h = '<div class="kpis">' +
       [['Waiting engineer review', k.pend, 'phone + email PDF'], ['Approved', k.appr, 'ready for Maximo'], ['Needs Maximo close', k.need, 'approved, still open'], ['Drafts on phones', k.draft, 'not finished'], ['Waiting for customer', k.wait, 'ready or link sent']].map(function (x) { return '<div class="kpi"><span class="l">' + x[0] + '</span><span class="v">' + x[1] + '</span><span class="s">' + x[2] + '</span></div>'; }).join('') + '</div>';
     // review + email-PDF upload panel
@@ -3386,7 +3392,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       '<div class="f"><label for="svoOw">Supervisor</label><select id="svoOw">' + o('', 'All', f.own) + owners.map(function (x) { return o(x, x, f.own); }).join('') + '</select></div>' +
       '<div class="f"><label for="svoSt">Report</label><select id="svoSt">' + o('', 'All', f.st) + o('signed', 'Done (signed / PDF)', f.st) + o('wait', 'Waiting for customer', f.st) + o('draft', 'Drafts', f.st) + '</select></div>' +
       '<div class="f"><label for="svoQ">Search</label><input id="svoQ" type="search" value="' + esc(f.q) + '" placeholder="SR, location, supervisor"></div></div>';
-    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn primary" id="svoZip"' + (nsel ? '' : ' disabled') + '>⬇ Download approved (' + nsel + ')</button>' + (apCanEdit() ? '<button class="btn" id="svoMxOn"' + (nsel ? '' : ' disabled') + '>Mark uploaded to Maximo</button><button class="btn" id="svoMxOff"' + (nsel ? '' : ' disabled') + '>Undo uploaded</button><button class="btn" id="svoXl" title="Phone reports in the list with all details">⬇ Report details (Excel)</button>' : '') + '<span class="status" id="svoSt2"></span></div>';
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn primary" id="svoZip"' + (nsel ? '' : ' disabled') + '>⬇ Download approved (' + nsel + ')</button>' + (dlleft ? '<button class="btn" id="svoResume" title="Continue the interrupted download from where it stopped">⏯ Resume download (' + dlleft + ' left)</button><button class="btn xs" id="svoDiscard" title="Forget the saved progress (ZIP files already saved are kept)">✕</button>' : '') + (apCanEdit() ? '<button class="btn" id="svoMxOn"' + (nsel ? '' : ' disabled') + '>Mark uploaded to Maximo</button><button class="btn" id="svoMxOff"' + (nsel ? '' : ' disabled') + '>Undo uploaded</button><button class="btn" id="svoXl" title="Phone reports in the list with all details">⬇ Report details (Excel)</button>' : '') + '<span class="status" id="svoSt2"></span></div>' + (dlleft ? '<p class="muted" style="margin:-2px 0 8px">A download is in progress: ' + (dljob.target.length - dlleft) + ' of ' + dljob.target.length + ' saved in ' + (dljob.seq || 0) + ' file(s). If the internet stops or the page closes, press <b>Resume download</b> to continue — you lose at most the current batch of 200.</p>' : '');
     h += '<div class="tw" style="max-height:520px"><table class="t"><thead><tr><th><input type="checkbox" id="svoAll" aria-label="Select all"></th><th>SR</th><th>Type</th><th>Trade</th><th>Supervisor</th><th>Report</th><th>Review</th><th>Maximo</th><th></th></tr></thead><tbody>' +
       list.slice(0, 400).map(function (u) {
         var r = u.raw, o2 = svoCm(u.sr) || {}, tr = svoTrade(u.sr, u.raw), mx = svoMx(u.sr), kstr = skey(u);
@@ -3428,21 +3434,50 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       if (note.length) setMsg('svoSt2', 'Skipped: ' + note.join(', ') + '.', closed && !notAppr ? 'ok' : 'err');
       return S;
     };
-    $('#svoZip').onclick = async function () {
-      var b = this, S = selDl(); if (!S.length) return; b.disabled = true;
+    // resumable, batched download: one ZIP per 200 reports, saved as each batch finishes; progress survives a stop or page close
+    var DL_BATCH = 200, dlDay = svcDubaiDay();
+    var resolveUnit = function (k) { if (k.indexOf('ext:') === 0) { var x = extById(k.slice(4)); return x ? { kind: 'ext', sr: x.sr, raw: x } : null; } return { kind: 'svc', sr: k.slice(4) }; };
+    var svoRunDl = async function (mode) {
+      var job;
+      if (mode === 'resume') { job = svoJobGet(); if (!job) return; }
+      else { var S = selDl(); if (!S.length) return; job = { target: S.map(function (u) { return skey(u); }), done: {}, seq: 0, at: new Date().toISOString() }; svoJobSet(job); }
+      var rem = job.target.filter(function (k) { return !job.done[k]; }), total = job.target.length, base = total - rem.length;
+      if (!rem.length) { svoJobClear(); SVO.sel = {}; await svcOffice(SVO.el); setMsg('svoSt2', 'All ' + total + ' already downloaded.', 'ok'); return; }
+      var zb = $('#svoZip'), rb = $('#svoResume'); if (zb) zb.disabled = true; if (rb) rb.disabled = true;
+      await svcLib('zip', function () { return !!window.JSZip; });
+      var z = new JSZip(), used = {}, batchKeys = [], batchExt = [], missing = 0;
+      var flush = async function () {
+        if (!batchKeys.length) return;
+        var blob = await z.generateAsync({ type: 'blob' }); job.seq += 1;
+        svcSave(blob, 'Service_Reports_' + dlDay + '_part' + job.seq + '.zip');
+        if (batchExt.length) { try { await sb.rpc('ext_mark_dl', { p_ids: batchExt, p_on: true }); } catch (e) { } }
+        batchKeys.forEach(function (k) { job.done[k] = 1; }); svoJobSet(job);
+        z = new JSZip(); used = {}; batchKeys = []; batchExt = [];
+      };
       try {
-        var extDl = [];
-        if (S.length === 1) {
-          var u0 = S[0]; if (u0.kind === 'svc') svcSave(await svcPdf(await svoFullRow(u0.sr)), 'Service_Report_SR_' + u0.sr + '.pdf'); else { svcSave(await rvPdfBlob(u0.raw.path), u0.sr + '.pdf'); extDl.push(u0.raw.id); }
-        } else {
-          await svcLib('zip', function () { return !!window.JSZip; }); var z = new JSZip(), used = {};
-          for (var i = 0; i < S.length; i++) { setMsg('svoSt2', 'Preparing ' + (i + 1) + ' of ' + S.length + '…'); var nm = S[i].sr, kk = 2; while (used[nm]) nm = S[i].sr + '_' + (kk++); used[nm] = 1; if (S[i].kind === 'svc') z.file(nm + '.pdf', await svcPdf(await svoFullRow(S[i].sr))); else { z.file(nm + '.pdf', await rvPdfBlob(S[i].raw.path)); extDl.push(S[i].raw.id); } }
-          svcSave(await z.generateAsync({ type: 'blob' }), 'Service_Reports_' + svcDubaiDay() + '_' + S.length + '.zip');
+        for (var i = 0; i < rem.length; i++) {
+          var k = rem[i], u = resolveUnit(k);
+          setMsg('svoSt2', 'Preparing ' + (base + i + 1) + ' of ' + total + '… (file ' + (job.seq + 1) + ')');
+          if (!u) { job.done[k] = 1; missing++; continue; }
+          var nm = u.sr, kk = 2; while (used[nm]) nm = u.sr + '_' + (kk++); used[nm] = 1;
+          if (u.kind === 'svc') z.file(nm + '.pdf', await svcPdf(await svoFullRow(u.sr)));
+          else { z.file(nm + '.pdf', await rvPdfBlob(u.raw.path)); batchExt.push(u.raw.id); }
+          batchKeys.push(k);
+          if (batchKeys.length >= DL_BATCH) await flush();
         }
-        if (extDl.length) { try { await sb.rpc('ext_mark_dl', { p_ids: extDl, p_on: true }); } catch (e) { } }
-        SVO.sel = {}; await svcOffice(SVO.el); setMsg('svoSt2', S.length + ' report(s) downloaded.', 'ok');
-      } catch (e) { b.disabled = false; setMsg('svoSt2', e.message || String(e), 'err'); }
+        await flush();
+        svoJobClear(); SVO.sel = {}; await svcOffice(SVO.el);
+        setMsg('svoSt2', total + ' report(s) downloaded in ' + job.seq + ' file(s).' + (missing ? ' ' + missing + ' no longer available (skipped).' : ''), 'ok');
+      } catch (e) {
+        try { await flush(); } catch (e2) { }
+        svoJobSet(job); var leftNow = svoJobLeft(job);
+        svoDraw();
+        setMsg('svoSt2', 'Stopped: ' + (e.message || String(e)) + '. Saved ' + job.seq + ' file(s); ' + leftNow + ' left. Press “Resume download” to continue (now or after reconnecting).', 'err');
+      }
     };
+    $('#svoZip').onclick = function () { var j = svoJobGet(); if (svoJobLeft(j) && !confirm('A previous download is unfinished (' + svoJobLeft(j) + ' left). Start a NEW download and discard that progress? To continue it instead, press “Resume download”.')) return; svoRunDl('new'); };
+    var rsb = $('#svoResume'); if (rsb) rsb.onclick = function () { svoRunDl('resume'); };
+    var dsb = $('#svoDiscard'); if (dsb) dsb.onclick = function () { if (confirm('Forget the saved download progress? ZIP files already saved stay on your computer; only the “resume” memory is cleared.')) { svoJobClear(); svoDraw(); } };
     var mark = async function (on) {
       var S = list.filter(function (u) { return SVO.sel[skey(u)] && u.kind === 'svc' && u.raw.status === 'signed'; }).map(function (u) { return u.sr; });
       if (!S.length) return setMsg('svoSt2', 'Select phone reports (email PDFs are marked when downloaded).', 'err');
@@ -3554,7 +3589,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.96';
+  var DM_VER = 'v4.97';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
