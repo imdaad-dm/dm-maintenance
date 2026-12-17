@@ -1202,6 +1202,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   function svNeed(r) { var d = svD(r); if (d.need) return d.need; if (d.st === 'sub') return 'yes'; if (d.st == null && svTrackerSub(r)) return 'yes'; return ''; }
   function svState(r) { var d = svD(r); if (SV.closedSet && SV.closedSet[r.id]) return 'closed'; if (svNeed(r) === 'yes') return 'sub'; if (d.st === 'done') return 'done'; if (d.st === 'inprog') return 'work'; return 'todo'; }
   function svLocked(r) { var q = svD(r).q || {}; return !!(q.stage && q.stage !== 'nq'); }
+  var SV_QSL = { nq: 'Quotation not submitted', await: 'Submitted – awaiting approval', review: 'Under review', rej: 'Rejected', appr: 'Approved – PO not sent', po: 'PO sent to contractor' };
+  var SV_QCLS = { nq: 'bad', await: 'avg', review: 'avg', rej: 'na', appr: 'poor', po: 'good' };
   function svDubaiDay() { return new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10); }
   function svDays(rd) { var t = Date.parse(svDubaiDay() + 'T00:00:00Z'); return Math.max(0, Math.floor((t - rd) / 86400000)); }
   var SV_TR = { CIVIL: 'Civil', ELEC: 'Electrical', MECH: 'Mechanical', PLM: 'Plumbing' };
@@ -1365,8 +1367,10 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       var acts = '';
       if (isTeam()) return svTeamCardHTML(r, today, st, p, days, loc, mat, busy, d);
       if (st === 'sub') {
-        acts = svLocked(r) ? '<div class="sv-lock">Contractor work — the quotation is with the engineer / DM.</div>'
-          : '<div class="sv-q">' + (svD(r).need || svD(r).st != null ? 'Marked for a contractor quotation.' : 'Tracker remark: needs a contractor quotation.') + '</div><div class="sv-btns">' + svBtn('b-no', 'no', 'Change to our team', '', null, busy) + svBtn('b-mat', 'mat', '📦 Materials', '', null, busy) + '</div>';
+        var cq = svD(r).q || {}, cs = cq.stage || 'nq';
+        var csPill = '<div class="sv-substat" style="margin:2px 0 6px"><span class="pill ' + (SV_QCLS[cs] || 'na') + '">🏗 Contractor · ' + esc(SV_QSL[cs] || cs) + '</span>' + (cq.sd ? ' <span class="sv-meta">since ' + esc(cq.sd) + '</span>' : '') + (cq.name ? ' <span class="sv-meta">· ' + esc(cq.name) + '</span>' : '') + '</div>';
+        acts = csPill + (svLocked(r) ? '<div class="sv-lock">Contractor work — the quotation is with the engineer / DM.</div>'
+          : '<div class="sv-q">' + (svD(r).need || svD(r).st != null ? 'Marked for a contractor quotation.' : 'Tracker remark: needs a contractor quotation.') + '</div><div class="sv-btns">' + svBtn('b-no', 'no', 'Change to our team', '', null, busy) + svBtn('b-mat', 'mat', '📦 Materials', '', null, busy) + '</div>');
       } else if (st === 'done') {
         acts = '<div class="sv-donel">✓ Completed ' + esc(d.doneAt || '') + '</div>' + (svSigTag(r.id) ? '<div style="margin-top:4px">' + svSigTag(r.id) + '</div>' : '') +
           (String(d.doneAt || '').slice(0, 10) === today ? '<div class="sv-btns one">' + svBtn('b-undo', 'undo', '↩ Undo (mistake)', '', null, busy) + '</div>' : '');
@@ -3549,7 +3553,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.91';
+  var DM_VER = 'v4.92';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
