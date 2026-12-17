@@ -1513,7 +1513,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   // customer signature state of an SR: 'signed' | 'unsigned' (report started, not signed) | ''
   function svSig(sr) { if (!svcOn()) return ''; var st = svcOf(sr).st; return st === 'signed' ? 'signed' : (['draft', 'ready', 'sent'].indexOf(st) >= 0 ? 'unsigned' : ''); }
   function svSigTag(sr) { var s = svSig(sr); return s === 'signed' ? '<span class="svc-pill svc-p-good">✓ Signed by customer</span>' : s === 'unsigned' ? '<span class="svc-pill svc-p-warn">✎ Not signed yet</span>' : ''; }
-  function svGoTo(id, f) { SV.q = ''; SV.sig = 'all'; SV.f = f || 'todo'; svDraw(); setTimeout(function () { var el = document.querySelector('#svList [data-id="' + id + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hl'); setTimeout(function () { el.classList.remove('hl'); }, 2000); } }, 80); }
+  function svGoTo(id, f) { SV.q = ''; SV.sig = 'all'; SV.focus = id; SV.f = f || 'todo'; svDraw(); setTimeout(function () { var el = document.querySelector('#svList [data-id="' + id + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hl'); setTimeout(function () { el.classList.remove('hl'); }, 2500); } SV.focus = null; }, 90); }
   // one search box across all the supervisor's tabs: To do / Working / Done / Contractor / Rework / needs report
   function svSearchList(q) {
     var sig = SV.sig || 'all', byId = {};
@@ -1555,6 +1555,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       return true;
     }).sort(function (a, b) { var na = svDays(a.rd) === 0 ? 0 : 1, nb = svDays(b.rd) === 0 ? 0 : 1, pa = a.pr || 9, pb = b.pr || 9; return na - nb || (pa > 2 ? 3 : pa) - (pb > 2 ? 3 : pb) || a.rd - b.rd; });
     if (SV.f === 'done') list.sort(function (a, b) { return String(svD(b).doneAt || '') < String(svD(a).doneAt || '') ? -1 : 1; });
+    if (SV.focus) { var fi = list.filter(function (r) { return r.id === SV.focus; }); if (fi.length) list = fi.concat(list.filter(function (r) { return r.id !== SV.focus; })); }
     var shown = list.slice(0, 150), today = svDubaiDay();
     var html = shown.map(function (r) { return svCardHTML(r, today); }).join('');
     var empty = { closed: '', todo: 'All works are started or done.', work: 'Nothing in progress. Tap ▶ Start work on a job.', done: 'No completed works waiting for the customer signature.', sub: 'No contractor works.' };
@@ -3553,7 +3554,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.93';
+  var DM_VER = 'v4.94';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -4693,13 +4694,24 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
     var host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-10000px;top:0;z-index:-1'; document.body.appendChild(host);
     try {
+      var first = true;
       for (var i = 0; i < pages.length; i++) {
         if (onp) onp('Preparing page ' + (i + 1) + ' of ' + pages.length + '…');
         host.innerHTML = '<style>' + PPM_PCSS + '</style>' + pages[i];
         await Promise.all(Array.prototype.map.call(host.querySelectorAll('img'), function (im) { return im.complete ? 0 : new Promise(function (res) { im.onload = im.onerror = res; }); }));
         var node = host.querySelector('.pp-pg'), cv = await window.html2canvas(node, { scale: 1.6, backgroundColor: '#ffffff', logging: false });
-        var hmm = 210 * cv.height / cv.width, wmm = 210, x0 = 0; if (hmm > 297) { wmm = 210 * 297 / hmm; hmm = 297; x0 = (210 - wmm) / 2; }
-        if (i) pdf.addPage(); pdf.addImage(cv.toDataURL('image/jpeg', 0.85), 'JPEG', x0, 0, wmm, hmm); pdfTextLayer(pdf, node, x0, 0, wmm, hmm);
+        var pxmm = cv.width / 210, pageH = Math.floor(297 * pxmm);   // A4 height in canvas pixels
+        if (cv.height <= pageH + 4) {   // fits one A4 page: keep the searchable text layer
+          if (!first) pdf.addPage(); first = false;
+          pdf.addImage(cv.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 210, cv.height / pxmm); pdfTextLayer(pdf, node, 0, 0, 210, Math.min(297, cv.height / pxmm));
+        } else {   // too long: slice into A4 pages so the signatures/checklist are never cut off
+          for (var y = 0; y < cv.height; y += pageH) {
+            var hpx = Math.min(pageH, cv.height - y), tmp = document.createElement('canvas'); tmp.width = cv.width; tmp.height = hpx;
+            tmp.getContext('2d').drawImage(cv, 0, y, cv.width, hpx, 0, 0, cv.width, hpx);
+            if (!first) pdf.addPage(); first = false;
+            pdf.addImage(tmp.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 210, hpx / pxmm);
+          }
+        }
       }
     } finally { host.remove(); }
     pdf.setProperties({ title: 'PPM report WO ' + r.wo, author: 'Imdaad FM', creator: 'DM Portal ' + DM_VER + ' (text layer)' });
