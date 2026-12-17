@@ -3397,7 +3397,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
           (apCanEdit() && u.kind === 'svc' ? (u.status !== 'draft' ? ' <button class="btn xs" data-svr="' + esc(u.sr) + '" title="Back to the supervisor as a draft">Re-open</button>' : '') + ' <button class="btn xs danger" data-svd="' + esc(u.sr) + '">Delete</button>' : '') +
           (svoCanReview() && !VIEW && u.rv !== 'approved' ? ' <button class="btn xs" data-svtt="' + esc(u.sr) + '" data-svttc="' + esc(tr) + '" title="Transfer between Civil and MEP">⇄ Trade</button>' : '') +
           (apCanEdit() && u.kind === 'ext' && u.rv !== 'approved' ? ' <button class="btn xs danger" data-sved="' + r.id + '">Delete</button>' : '') + '</td></tr>';
-      }).join('') + '</tbody></table></div>' + (list.length > 400 ? '<p class="muted">Showing 400 of ' + list.length + '. Use the filters.</p>' : '') + (!list.length ? '<p class="muted">No reports for these filters.</p>' : '');
+      }).join('') + '</tbody></table></div>' + (list.length > 400 ? '<p class="muted">Showing the first 400 of ' + list.length + '. <b>Select all</b> (the top checkbox) covers all ' + list.length + ' in this filter — set Review = Approved, tick it, then Download approved.</p>' : '') + (!list.length ? '<p class="muted">No reports for these filters.</p>' : '');
     el.innerHTML = h;
     var re = function () { SVO.sel = {}; svoDraw(); };
     $('#svoType').onchange = function (e) { SVO.f.type = e.target.value; re(); }; $('#svoTr').onchange = function (e) { SVO.f.trade = e.target.value; re(); };
@@ -3407,8 +3407,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var fi = $('#rvF'); if (fi) fi.onchange = function (e) { rvFiles(Array.prototype.slice.call(e.target.files || []), e.target); };
     var mb = $('#rvMiss'); if (mb) mb.onclick = function () { rvMissXlsx(mb); }; var eb = $('#rvEm'); if (eb) eb.onclick = function () { rvEmailXlsx(eb); };
     svcAll('[data-svo]').forEach(function (c) { c.onchange = function () { var s = c.getAttribute('data-svo'); if (c.checked) SVO.sel[s] = 1; else delete SVO.sel[s]; svoDraw(); }; });
-    $('#svoAll').onchange = function (e) { list.slice(0, 400).forEach(function (u) { var kk = skey(u); if (e.target.checked) SVO.sel[kk] = 1; else delete SVO.sel[kk]; }); svoDraw(); };
-    $('#svoAll').checked = !!list.length && list.slice(0, 400).every(function (u) { return SVO.sel[skey(u)]; });
+    $('#svoAll').onchange = function (e) { list.forEach(function (u) { var kk = skey(u); if (e.target.checked) SVO.sel[kk] = 1; else delete SVO.sel[kk]; }); svoDraw(); };
+    $('#svoAll').checked = !!list.length && list.every(function (u) { return SVO.sel[skey(u)]; });
     var row = function (sr) { return SVO.rows.filter(function (r) { return r.sr === sr; })[0]; };
     var extById = function (id) { return (SVO.ext || []).filter(function (x) { return String(x.id) === String(id); })[0]; };
     svcAll('[data-svp]').forEach(function (b) { b.onclick = async function () { b.disabled = true; try { var sr = b.getAttribute('data-svp'); setMsg('svoSt2', 'Preparing PDF…'); var bl = await svcPdf(await svoFullRow(sr)); svcSave(bl, 'Service_Report_SR_' + sr + '.pdf'); setMsg('svoSt2', 'PDF downloaded.', 'ok'); } catch (e) { setMsg('svoSt2', e.message || String(e), 'err'); } b.disabled = false; }; });
@@ -3554,7 +3554,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.94';
+  var DM_VER = 'v4.95';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
