@@ -465,6 +465,9 @@ a.sv-b{text-decoration:none;justify-content:center}
 .svc-f{flex:1 1 100%;margin-top:8px}.svc-f.half{flex:1 1 calc(50% - 8px);min-width:130px}
 .svc-f label{display:block;font-size:.72rem;color:var(--ink-2);margin-bottom:3px}
 .svc-f input,.svc-f textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit;font-size:.95rem;background:var(--surface);color:var(--ink)}
+.svc-inp{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit;font-size:.95rem;background:var(--surface);color:var(--ink)}
+.svc-top{display:flex;align-items:center;gap:10px;padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:8px;font-size:1.02rem}
+.svc-x{border:1px solid var(--line);background:var(--surface-2);border-radius:8px;width:34px;height:34px;font-size:1rem;cursor:pointer;flex:none;color:var(--ink)}
 .svc-lbl{font-size:.74rem;color:var(--ink-2);margin:10px 0 4px}
 .svc-chips{display:flex;flex-wrap:wrap;gap:6px}
 .svc-chip{padding:7px 11px;border-radius:16px;border:1px solid var(--line);background:var(--surface);font:inherit;font-size:.8rem;font-weight:600;color:var(--ink);cursor:pointer}
@@ -2594,7 +2597,14 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   var SVC_CATS = ['AC', 'CIVIL', 'PLUMB', 'COM', 'CARP', 'ELEC', 'PAINT', 'OTHER'], SVC_PRI = ['High', 'Medium', 'Low', 'Normal', 'Mild'];
   var SVC_MCAT = { EL: 'Electrical', ME: 'Mechanical', PL: 'Plumbing', CP: 'Carpentry', PT: 'Painting', CO: 'Civil' };
   var SVC_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  var SVC_MAXMAT = 8, SVC_MAXEXTRA = 8, SVC_MAXLINES = 3;
+  var SVC_MAXMAT = 20, SVC_MAXEXTRA = 8, SVC_MAXLINES = 3;
+  // materials used per 1 m² by work type (BOQ line, description, qty per m², unit price AED). Adding a type puts its materials (qty × area) in the list, each on its own row.
+  var SVC_SQM = {
+    'Paint Internal': [['2209', 'POLYTHENE SHEET ROLL 500 G', 0.1, 54], ['2107', 'MASKING TAPE', 0.02, 38.4], ['2249', 'SAND PAPER', 0.6, 1.8], ['2023', 'STUCCO', 0.03, 21], ['2013', 'FENOMASTIC PRIMER', 0.13, 29.4], ['2009', 'FENOMASTIC MATT', 0.13, 70.5], ['2187', 'MATEX ROLLER MEDIUM', 0.02, 9.6]],
+    'Paint External': [['2209', 'POLYTHENE SHEET ROLL 500 G', 0.1, 54], ['2107', 'MASKING TAPE', 0.02, 38.4], ['2249', 'SAND PAPER', 0.6, 1.8], ['2023', 'STUCCO', 0.03, 21], ['2013', 'FENOMASTIC PRIMER', 0.13, 29.4], ['2103', 'SP COLOUR JOTASHIELD TOP COAT PAINT (JOTUN)', 0.019, 480], ['2187', 'MATEX ROLLER MEDIUM', 0.02, 9.6]],
+    'Ceramic': [['2336', 'CERAMIC GRANITI UNPOLISHED TILES RAK', 1, 66], ['2327', 'CEMENT TILE GLUE 25 KG', 0.368, 33.3], ['2328', 'CEMENT TILE GROUTING 10 KG', 0.46, 33.3], ['2210', 'POLYTHENE SHEET ROLL 1000 G', 0.1, 69]],
+    'Interlock': [['2886', 'SAND', 1, 18], ['2391', 'RED SAND', 0.2, 78], ['2344', 'PRECAST CEMENT TILE 40 X 40 X 6 CM', 1, 50.4], ['3282', 'COMPACTOR 1HR', 0.5, 12]]
+  };
 
   // ---------- small helpers
   function svcPad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -3014,10 +3024,12 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   function svcMatInfo(un, c) { return (un || c != null) ? '<span class="svc-minfo">' + (un ? '<i>Unit</i> ' + esc(un) : '') + (c != null && c !== '' ? (un ? ' · ' : '') + '<i>Unit cost</i> AED ' + (+c).toFixed(2) : '') + '</span>' : ''; }
   function svcS3(F) {
-    var m = F.data.mats || (F.data.mats = []), man = F.matMode === 'man';
+    var m = F.data.mats || (F.data.mats = []), man = F.matMode === 'man', area = F.matMode === 'area';
     var units = '<option value="">unit</option>' + SV_UNITS.map(function (u) { return '<option>' + esc(u) + '</option>'; }).join('');
-    return '<section class="svc-card"><h4>Material used</h4><div class="svc-seg" role="tablist"><button type="button" role="tab" data-mmode="boq" aria-selected="' + !man + '">🔍 From BOQ list</button><button type="button" role="tab" data-mmode="man" aria-selected="' + man + '">✍ Write manually</button></div>' +
-      (man ? '<div class="svc-grid">' + svcIn('svcMMn', 'Material description', F.matDraft || '', {}) + svcIn('svcMMq', 'Quantity', '1', { half: 1, type: 'number', mode: 'decimal' }) +
+    var wtypes = '<option value="">Choose work type…</option>' + Object.keys(SVC_SQM).map(function (k) { return '<option value="' + esc(k) + '">' + esc(k) + '</option>'; }).join('');
+    return '<section class="svc-card"><h4>Material used</h4><div class="svc-seg" role="tablist"><button type="button" role="tab" data-mmode="boq" aria-selected="' + (!man && !area) + '">🔍 From BOQ list</button><button type="button" role="tab" data-mmode="area" aria-selected="' + area + '">📐 By area (m²)</button><button type="button" role="tab" data-mmode="man" aria-selected="' + man + '">✍ Write manually</button></div>' +
+      (area ? '<div class="svc-grid"><div class="svc-f"><label for="svcArT">Work type</label><select id="svcArT" class="svc-sel">' + wtypes + '</select></div>' + svcIn('svcArM', 'Area (m²)', F.areaDraft || '', { half: 1, type: 'number', mode: 'decimal' }) + '</div><button class="sv-b svc-pri" id="svcArAdd" style="width:100%;margin-top:10px;flex-direction:row">+ Add materials</button><div class="sv-hint">Adds that work type\'s materials × the area, each with its BOQ code. Do it again for another type (e.g. paint + ceramic) — all are combined.</div>'
+        : man ? '<div class="svc-grid">' + svcIn('svcMMn', 'Material description', F.matDraft || '', {}) + svcIn('svcMMq', 'Quantity', '1', { half: 1, type: 'number', mode: 'decimal' }) +
           '<div class="svc-f half"><label for="svcMMu">Unit</label><select id="svcMMu" class="svc-sel">' + units + '</select></div></div><button class="sv-b svc-pri" id="svcMMAdd" style="width:100%;margin-top:10px;flex-direction:row">+ Add material</button><div class="sv-hint">Use this for materials that are not in the BOQ list.</div>'
         : '<div class="svc-search">🔍 <input id="svcMQ" type="search" placeholder="Type to search the BOQ list (e.g. LED, valve, compressor)" autocomplete="off"></div><div id="svcMR" class="svc-res"><div class="sv-hint">Loading materials list…</div></div>' +
           '<button class="sv-link" id="svcToMan">Not in the list? ✍ Write it manually</button>') + '</section>' +
@@ -3035,6 +3047,24 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       if (qq <= 0) return svToast('Enter the quantity.', true);
       svcRead(); if (m.length >= SVC_MAXMAT) return svToast('Maximum ' + SVC_MAXMAT + ' materials per report.', true);
       m.push({ line: null, d: d.slice(0, 120), q: qq, u: u }); F.matDraft = ''; svcForm(); var e = $('#svcMMn'); if (e) e.focus();
+    };
+    var aAdd = $('#svcArAdd'); if (aAdd) aAdd.onclick = async function () {
+      var ty = ($('#svcArT') || {}).value || '', ar = +svcV('svcArM') || 0;
+      if (!ty || !SVC_SQM[ty]) return svToast('Choose a work type.', true);
+      if (ar <= 0) return svToast('Enter the area in m².', true);
+      svcRead();
+      try { await svcCatalog(); } catch (e) { }
+      var byLine = {}; (SVC.cat || []).forEach(function (x) { byLine[String(x.line)] = x; });
+      var added = 0, skipped = 0, rnd = function (v) { return Math.round(v * 1000) / 1000; };
+      SVC_SQM[ty].forEach(function (row) {
+        var line = row[0], info = byLine[line], qty = rnd(row[2] * ar);
+        var ex = m.filter(function (x) { return String(x.line) === String(line); })[0];
+        if (ex) { ex.q = rnd((+ex.q || 0) + qty); added++; return; }
+        if (m.length >= SVC_MAXMAT) { skipped++; return; }
+        m.push({ line: line, d: (info && info.descr) || row[1], q: qty, u: (info && info.unit) || '', c: info && info.cost != null ? +info.cost : (row[3] != null ? row[3] : null) }); added++;
+      });
+      F.areaDraft = ''; svcForm();
+      svToast(skipped ? ('Added, but ' + skipped + ' skipped (max ' + SVC_MAXMAT + ' materials).') : (ty + ' materials added for ' + ar + ' m².'), !!skipped);
     };
     if (!q) { bindSel(); return; }
     svcKv('matuse').then(function (u) { use = u || {}; });
@@ -3305,6 +3335,86 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     for (var i = 0; i < need.length; i += 100) { if (say) say('Loading ' + Math.min(i + 100, need.length) + ' of ' + need.length + '…'); var r = await sb.from('svc_reports').select('sr,uid,owner,status,data,photos,sup_sig,cust,signed_at,created_at,updated_at,mx_at,prepared_name').in('sr', need.slice(i, i + 100)); if (r.error) throw r.error; (r.data || []).forEach(function (x) { SVO.full[x.sr] = x; }); }
     return srs.map(function (s) { return SVO.full[s]; }).filter(Boolean);
   }
+  /* ---------- office editor: engineer / admin corrects a signed report (keeps signatures, photos, feedback) ---------- */
+  var SVE = null;
+  async function svoEditReport(sr) {
+    try {
+      var r = await svoFullRow(sr);
+      if (r.status !== 'signed') return svToast('Only a signed (completed) report can be edited.', true);
+      SVE = { sr: sr, data: JSON.parse(JSON.stringify(r.data || {})), matMode: 'boq', el: null };
+      SVE.data.lines = SVE.data.lines || []; SVE.data.mats = SVE.data.mats || [];
+      if (!SVE.data.lines.length) SVE.data.lines.push({ d: '' });
+      var ov = document.createElement('div'); ov.className = 'sv-ov svc-ov2'; ov.innerHTML = '<div class="sv-sh" role="dialog" aria-modal="true" id="svoEdSh"></div>'; document.body.appendChild(ov); document.body.style.overflow = 'hidden';
+      SVE.el = ov; svoEdDraw();
+      try { await svcCatalog(); } catch (e) { } // preload BOQ for search / unit lookup
+      if (SVE.el === ov) svoEdSearch();
+    } catch (e) { svToast(e.message || String(e), true); }
+  }
+  function svoEdClose() { if (SVE && SVE.el) { SVE.el.remove(); document.body.style.overflow = ''; } SVE = null; }
+  function svoEdRead() {
+    if (!SVE) return; var d = SVE.data;
+    svcAll('[data-edl]').forEach(function (inp) { var i = +inp.getAttribute('data-edl'); if (d.lines[i]) d.lines[i].d = inp.value; });
+    svcAll('[data-edmq]').forEach(function (inp) { var i = +inp.getAttribute('data-edmq'); if (d.mats[i]) d.mats[i].q = Math.max(0, +inp.value || 0); });
+    var g = function (id) { var e = document.getElementById(id); return e ? e.value : undefined; };
+    var t = g('svoEdTeam'); if (t !== undefined) d.team = t; var fr = g('svoEdFrom'); if (fr !== undefined) d.from = fr; var to = g('svoEdTo'); if (to !== undefined) d.to = to;
+  }
+  function svoEdDraw() {
+    if (!SVE) return; var d = SVE.data, sh = document.getElementById('svoEdSh'); if (!sh) return;
+    var units = '<option value="">unit</option>' + SV_UNITS.map(function (u) { return '<option>' + esc(u) + '</option>'; }).join('');
+    var wtypes = '<option value="">Choose work type…</option>' + Object.keys(SVC_SQM).map(function (k) { return '<option value="' + esc(k) + '">' + esc(k) + '</option>'; }).join('');
+    var mm = SVE.matMode;
+    var h = '<div class="svc-top"><button class="svc-x" id="svoEdX" aria-label="Close">✕</button><b>Edit report — SR ' + esc(SVE.sr) + '</b></div>' +
+      '<div class="svc-body"><div class="svc-card" style="background:#eef6ff;border-color:#bcdcff"><div class="sv-hint" style="margin:0">The <b>signatures, photos and customer feedback are kept as they are</b>. You are only correcting the report content. Saving re-approves it under your name.</div></div>' +
+      // job description
+      '<section class="svc-card"><h4>Description of service</h4>' + d.lines.slice(0, 3).map(function (x, i) { return '<div class="svc-grid" style="margin-bottom:6px"><input class="svc-inp" data-edl="' + i + '" value="' + esc(x.d || '') + '" placeholder="Describe the work done" style="flex:1">' + (d.lines.length > 1 ? '<button class="btn xs danger" data-edlx="' + i + '" aria-label="Remove">✕</button>' : '') + '</div>'; }).join('') + (d.lines.length < 3 ? '<button class="sv-link" id="svoEdAddLn">+ Add line</button>' : '') + '</section>' +
+      // materials
+      '<section class="svc-card"><h4>Material used</h4><div class="svc-seg" role="tablist"><button type="button" data-edmm="boq" aria-selected="' + (mm === 'boq') + '">🔍 From BOQ list</button><button type="button" data-edmm="area" aria-selected="' + (mm === 'area') + '">📐 By area (m²)</button><button type="button" data-edmm="man" aria-selected="' + (mm === 'man') + '">✍ Manual</button></div>' +
+      (mm === 'area' ? '<div class="svc-grid"><div class="svc-f"><label for="svoEdArT">Work type</label><select id="svoEdArT" class="svc-sel">' + wtypes + '</select></div><div class="svc-f half"><label for="svoEdArM">Area (m²)</label><input id="svoEdArM" type="number" inputmode="decimal" class="svc-inp"></div></div><button class="sv-b svc-pri" id="svoEdArAdd" style="width:100%;margin-top:8px;flex-direction:row">+ Add materials</button>'
+        : mm === 'man' ? '<div class="svc-grid"><input id="svoEdMn" class="svc-inp" placeholder="Material description" style="flex:1"><input id="svoEdMq" type="number" inputmode="decimal" class="svc-inp" placeholder="Qty" style="max-width:90px"><select id="svoEdMu" class="svc-sel" style="max-width:110px">' + units + '</select></div><button class="sv-b svc-pri" id="svoEdMAdd" style="width:100%;margin-top:8px;flex-direction:row">+ Add material</button>'
+        : '<div class="svc-search">🔍 <input id="svoEdQ" type="search" placeholder="Search the BOQ list (e.g. paint, LED, valve)" autocomplete="off"></div><div id="svoEdRes" class="svc-res"></div>') +
+      '<div style="margin-top:10px"><b>Selected (' + d.mats.length + ')</b>' + (d.mats.length ? d.mats.map(function (x, i) { return '<div class="svc-mrow"><span class="svc-n">' + (i + 1) + '</span><span class="svc-md">' + esc(x.d) + (x.line ? '<small> · BOQ ' + esc(x.line) + '</small>' : '<small> · <span class="svc-mtag">manual</span></small>') + '</span><span class="svc-qty"><input data-edmq="' + i + '" type="number" inputmode="decimal" min="0" step="any" value="' + esc(x.q) + '" aria-label="Quantity">' + (x.u ? '<span class="svc-u">' + esc(x.u) + '</span>' : '') + '</span><button class="svc-x2" data-edmx="' + i + '" aria-label="Remove">✕</button></div>'; }).join('') : '<p class="sv-hint">No material.</p>') + '</div></section>' +
+      // other fields
+      '<section class="svc-card"><h4>Other</h4><div class="svc-grid"><div class="svc-f"><label for="svoEdTeam">Completed by team (name)</label><input id="svoEdTeam" class="svc-inp" value="' + esc(d.team || '') + '"></div></div><div class="svc-grid" style="margin-top:6px"><div class="svc-f half"><label for="svoEdFrom">Date/time from</label><input id="svoEdFrom" class="svc-inp" value="' + esc(d.from || '') + '"></div><div class="svc-f half"><label for="svoEdTo">Date/time to</label><input id="svoEdTo" class="svc-inp" value="' + esc(d.to || '') + '"></div></div></section>' +
+      '</div><div class="svc-foot"><button class="btn" id="svoEdCancel">Cancel</button><button class="btn primary" id="svoEdSave">✔ Save &amp; approve</button><span class="status" id="svoEdSt"></span></div>';
+    sh.innerHTML = h;
+    var cls = function () { svoEdClose(); svcOffice(SVO.el); };
+    document.getElementById('svoEdX').onclick = cls; document.getElementById('svoEdCancel').onclick = cls;
+    // mode switch
+    svcAll('[data-edmm]').forEach(function (b) { b.onclick = function () { svoEdRead(); SVE.matMode = b.getAttribute('data-edmm'); svoEdDraw(); if (SVE.matMode === 'boq') svoEdSearch(); }; });
+    // description
+    var al = document.getElementById('svoEdAddLn'); if (al) al.onclick = function () { svoEdRead(); if (SVE.data.lines.length < 3) SVE.data.lines.push({ d: '' }); svoEdDraw(); };
+    svcAll('[data-edlx]').forEach(function (b) { b.onclick = function () { svoEdRead(); SVE.data.lines.splice(+b.getAttribute('data-edlx'), 1); if (!SVE.data.lines.length) SVE.data.lines.push({ d: '' }); svoEdDraw(); }; });
+    // materials: remove + qty live
+    svcAll('[data-edmx]').forEach(function (b) { b.onclick = function () { svoEdRead(); SVE.data.mats.splice(+b.getAttribute('data-edmx'), 1); svoEdDraw(); }; });
+    // manual add
+    var mAdd = document.getElementById('svoEdMAdd'); if (mAdd) mAdd.onclick = function () { var dd = (document.getElementById('svoEdMn') || {}).value || '', qq = +(document.getElementById('svoEdMq') || {}).value || 0, uu = (document.getElementById('svoEdMu') || {}).value || ''; if (!dd.trim()) return svToast('Write the material.', true); if (qq <= 0) return svToast('Enter the quantity.', true); svoEdRead(); SVE.data.mats.push({ line: null, d: dd.trim().slice(0, 120), q: qq, u: uu }); svoEdDraw(); };
+    // area add
+    var aAdd = document.getElementById('svoEdArAdd'); if (aAdd) aAdd.onclick = async function () { var ty = (document.getElementById('svoEdArT') || {}).value || '', ar = +(document.getElementById('svoEdArM') || {}).value || 0; if (!ty || !SVC_SQM[ty]) return svToast('Choose a work type.', true); if (ar <= 0) return svToast('Enter the area in m².', true); svoEdRead(); try { await svcCatalog(); } catch (e) { } var byLine = {}; (SVC.cat || []).forEach(function (x) { byLine[String(x.line)] = x; }); var rnd = function (v) { return Math.round(v * 1000) / 1000; }, m = SVE.data.mats, sk = 0; SVC_SQM[ty].forEach(function (row) { var info = byLine[row[0]], qty = rnd(row[2] * ar), ex = m.filter(function (z) { return String(z.line) === String(row[0]); })[0]; if (ex) { ex.q = rnd((+ex.q || 0) + qty); return; } if (m.length >= SVC_MAXMAT) { sk++; return; } m.push({ line: row[0], d: (info && info.descr) || row[1], q: qty, u: (info && info.unit) || '', c: info && info.cost != null ? +info.cost : (row[3] != null ? row[3] : null) }); }); svoEdDraw(); svToast(sk ? (sk + ' skipped (max ' + SVC_MAXMAT + ')') : (ty + ' materials added for ' + ar + ' m²'), !!sk); };
+    // BOQ search
+    var q = document.getElementById('svoEdQ'); if (q) { var qt; q.oninput = function () { clearTimeout(qt); qt = setTimeout(svoEdSearch, 150); }; }
+    document.getElementById('svoEdSave').onclick = svoEdSave;
+  }
+  function svoEdSearch() {
+    if (!SVE) return; var q = document.getElementById('svoEdQ'), res = document.getElementById('svoEdRes'); if (!q || !res) return;
+    var cat = SVC.cat; if (!cat) { res.innerHTML = '<div class="sv-hint">Loading BOQ list…</div>'; return; }
+    var t = q.value.trim().toUpperCase().split(/\s+/).filter(Boolean), list;
+    if (!t.length) { res.innerHTML = '<div class="sv-hint">Type at least one word to search the BOQ list.</div>'; return; }
+    list = cat.filter(function (x) { return t.every(function (w) { return (x.u || String(x.descr || '').toUpperCase()).indexOf(w) >= 0 || String(x.line) === w; }); });
+    res.innerHTML = list.length ? list.slice(0, 30).map(function (x) { return '<button class="svc-ri" data-edml="' + x.line + '"><span>' + esc(x.descr) + '<small> · line ' + x.line + (x.unit ? ' · ' + esc(x.unit) : '') + '</small></span><b>+</b></button>'; }).join('') + (list.length > 30 ? '<div class="sv-hint">' + list.length + ' matches — type more.</div>' : '') : '<div class="sv-hint">Nothing found. Use Manual.</div>';
+    svcAll('[data-edml]').forEach(function (b) { b.onclick = function () { var l = +b.getAttribute('data-edml'), x = (SVC.cat || []).filter(function (y) { return y.line === l; })[0]; if (!x) return; svoEdRead(); var ex = SVE.data.mats.filter(function (z) { return String(z.line) === String(l); })[0]; if (ex) ex.q = (+ex.q || 0) + 1; else { if (SVE.data.mats.length >= SVC_MAXMAT) return svToast('Maximum ' + SVC_MAXMAT + ' materials.', true); SVE.data.mats.push({ line: x.line, d: x.descr, q: 1, u: x.unit || '', c: x.cost != null ? +x.cost : null }); } svoEdDraw(); svoEdSearch(); }; });
+  }
+  async function svoEdSave() {
+    if (!SVE) return; svoEdRead();
+    SVE.data.mats = SVE.data.mats.filter(function (x) { return (+x.q || 0) > 0 && String(x.d || '').trim(); });
+    SVE.data.lines = SVE.data.lines.filter(function (x, i) { return String(x.d || '').trim() || i === 0; });
+    var btn = document.getElementById('svoEdSave'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+      var r = await sb.rpc('rv_edit', { p_sr: SVE.sr, p_data: SVE.data, p_note: null });
+      if (r.error) throw r.error;
+      if (SVO.full && SVO.full[SVE.sr]) { SVO.full[SVE.sr].data = SVE.data; SVO.full[SVE.sr].rv_status = 'approved'; }
+      var sr = SVE.sr; svoEdClose(); await svcOffice(SVO.el); setMsg('svoSt2', 'SR ' + sr + ' edited and approved.', 'ok');
+    } catch (e) { if (btn) { btn.disabled = false; btn.textContent = '✔ Save & approve'; } var st = document.getElementById('svoEdSt'); if (st) { st.textContent = e.message || String(e); st.className = 'status err'; } }
+  }
   function svoApproved(u) { return u.kind === 'svc' ? (u.raw.status === 'signed' && u.raw.rv_status === 'approved') : u.rv === 'approved'; }
   function svoDownloaded(u) { return u.kind === 'svc' ? !!u.raw.mx_at : !!u.raw.dl_at; }
   function svoNeedsDl(u) { return svoApproved(u) && !svoDownloaded(u) && !svoMxDlClosed(u.sr); }
@@ -3396,7 +3506,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       '<div class="f"><label for="svoOw">Supervisor</label><select id="svoOw">' + o('', 'All', f.own) + owners.map(function (x) { return o(x, x, f.own); }).join('') + '</select></div>' +
       '<div class="f"><label for="svoSt">Report</label><select id="svoSt">' + o('', 'All', f.st) + o('signed', 'Done (signed / PDF)', f.st) + o('wait', 'Waiting for customer', f.st) + o('draft', 'Drafts', f.st) + '</select></div>' +
       '<div class="f"><label for="svoQ">Search</label><input id="svoQ" type="search" value="' + esc(f.q) + '" placeholder="SR, location, supervisor"></div></div>';
-    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn primary" id="svoZip"' + (nsel ? '' : ' disabled') + '>⬇ Download approved (' + nsel + ')</button>' + (dlleft ? '<button class="btn" id="svoResume" title="Continue the interrupted download from where it stopped">⏯ Resume download (' + dlleft + ' left)</button><button class="btn xs" id="svoDiscard" title="Forget the saved progress (ZIP files already saved are kept)">✕</button>' : '') + (apCanEdit() ? '<button class="btn" id="svoMxOn"' + (nsel ? '' : ' disabled') + '>Mark uploaded to Maximo</button><button class="btn" id="svoMxOff"' + (nsel ? '' : ' disabled') + '>Undo uploaded</button><button class="btn" id="svoXl" title="Phone reports in the list with all details">⬇ Report details (Excel)</button>' : '') + '<span class="status" id="svoSt2"></span></div>' + (dlleft ? '<p class="muted" style="margin:-2px 0 8px">A download is in progress: ' + (dljob.target.length - dlleft) + ' of ' + dljob.target.length + ' saved in ' + (dljob.seq || 0) + ' file(s). If the internet stops or the page closes, press <b>Resume download</b> to continue — you lose at most the current batch of 200.</p>' : '');
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn primary" id="svoZip"' + (nsel ? '' : ' disabled') + '>⬇ Download approved (' + nsel + ')</button>' + (dlleft ? '<button class="btn" id="svoResume" title="Continue the interrupted download from where it stopped">⏯ Resume download (' + dlleft + ' left)</button><button class="btn xs" id="svoDiscard" title="Forget the saved progress (ZIP files already saved are kept)">✕</button>' : '') + (apCanEdit() ? '<button class="btn" id="svoMxOn"' + (nsel ? '' : ' disabled') + '>Mark uploaded to Maximo</button><button class="btn" id="svoMxOff"' + (nsel ? '' : ' disabled') + '>Undo uploaded</button>' : '') + (apCanEdit() || svoCanReview() ? '<button class="btn" id="svoXl" title="Phone reports in the list with all details">⬇ Report details (Excel)</button>' : '') + '<span class="status" id="svoSt2"></span></div>' + (dlleft ? '<p class="muted" style="margin:-2px 0 8px">A download is in progress: ' + (dljob.target.length - dlleft) + ' of ' + dljob.target.length + ' saved in ' + (dljob.seq || 0) + ' file(s). If the internet stops or the page closes, press <b>Resume download</b> to continue — you lose at most the current batch of 200.</p>' : '');
     h += '<div class="tw" style="max-height:520px"><table class="t"><thead><tr><th><input type="checkbox" id="svoAll" aria-label="Select all"></th><th>SR</th><th>Type</th><th>Trade</th><th>Supervisor</th><th>Report</th><th>Review</th><th>Maximo</th><th></th></tr></thead><tbody>' +
       list.slice(0, 400).map(function (u) {
         var r = u.raw, o2 = svoCm(u.sr) || {}, tr = svoTrade(u.sr, u.raw), mx = svoMx(u.sr), kstr = skey(u);
@@ -3404,6 +3514,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         var mxCell = (u.kind === 'svc' && r.mx_at ? '✓ uploaded' : (mx ? esc(mx) + (svoMxDlClosed(u.sr) ? ' <span class="muted">(closed)</span>' : '') : '—'));
         return '<tr><td><input type="checkbox" data-svo="' + esc(kstr) + '"' + (SVO.sel[kstr] ? ' checked' : '') + ' aria-label="Select ' + esc(u.sr) + '"></td><td>' + esc(u.sr) + '</td><td>' + (u.kind === 'ext' ? 'Email PDF' : 'Phone') + '</td><td>' + (tr || '<span class="muted">—</span>') + '</td><td>' + esc(u.owner || '') + '<div class="muted" style="font-size:.72rem">' + esc(String(o2.locd || '').replace(/_/g, ' · ').slice(0, 40)) + '</div></td><td>' + stl + '</td><td>' + svoRvCell(u) + '</td><td>' + mxCell + '</td>' +
           '<td style="white-space:nowrap">' + (u.kind === 'ext' ? '<button class="btn xs" data-sveo="' + r.id + '">Open</button>' : '<button class="btn xs" data-svp="' + esc(u.sr) + '">PDF</button>') +
+          (svoCanReview() && !VIEW && u.kind === 'svc' && u.raw.status === 'signed' ? ' <button class="btn xs" data-svedit="' + esc(u.sr) + '" title="Edit the report (materials, job description…) and re-approve, keeping the signatures">✏️ Edit</button>' : '') +
           (apCanEdit() && u.kind === 'svc' ? (u.status !== 'draft' ? ' <button class="btn xs" data-svr="' + esc(u.sr) + '" title="Back to the supervisor as a draft">Re-open</button>' : '') + ' <button class="btn xs danger" data-svd="' + esc(u.sr) + '">Delete</button>' : '') +
           (svoCanReview() && !VIEW && u.rv !== 'approved' ? ' <button class="btn xs" data-svtt="' + esc(u.sr) + '" data-svttc="' + esc(tr) + '" title="Transfer between Civil and MEP">⇄ Trade</button>' : '') +
           (apCanEdit() && u.kind === 'ext' && u.rv !== 'approved' ? ' <button class="btn xs danger" data-sved="' + r.id + '">Delete</button>' : '') + '</td></tr>';
@@ -3430,6 +3541,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     svcAll('[data-svd]').forEach(function (b) { b.onclick = async function () { if (!confirm('Delete the report of SR ' + b.getAttribute('data-svd') + '? This cannot be undone.')) return; var r = await sb.rpc('svc_withdraw', { p_sr: b.getAttribute('data-svd'), p_action: 'delete' }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); svcOffice(SVO.el); }; });
     svcAll('[data-sved]').forEach(function (b) { b.onclick = async function () { var x = extById(b.getAttribute('data-sved')); if (!confirm('Delete the email PDF of SR ' + x.sr + '?')) return; var r = await sb.rpc('ext_delete', { p_id: x.id }); if (r.error) return setMsg('svoSt2', r.error.message, 'err'); svcOffice(SVO.el); }; });
     svcAll('[data-svtt]').forEach(function (b) { b.onclick = function () { rvTransferTrade(b.getAttribute('data-svtt'), b.getAttribute('data-svttc'), function () { svcOffice(SVO.el); }); }; });
+    svcAll('[data-svedit]').forEach(function (b) { b.onclick = function () { svoEditReport(b.getAttribute('data-svedit')); }; });
     var sx = $('#svoXl'); if (sx) sx.onclick = async function () { sx.disabled = true; try { var srs = svoList().filter(function (u) { return u.kind === 'svc'; }).map(function (u) { return u.sr; }); setMsg('svoSt2', 'Loading report details…'); var full = await svoFullMany(srs, function (t) { setMsg('svoSt2', t); }); svoXlsx(full, sx); } catch (e) { setMsg('svoSt2', e.message || String(e), 'err'); } sx.disabled = false; };
     // selected approved reports, skipping closed-in-Maximo (COMP/CLOSE/CAN); operator: approved only
     var selDl = function () {
@@ -3596,7 +3708,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v4.98';
+  var DM_VER = 'v5.00';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
