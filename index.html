@@ -3726,7 +3726,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.14';
+  var DM_VER = 'v5.15';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5169,17 +5169,22 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       var sigs = items.filter(function (i) { return /signature/i.test(i.s); }).sort(function (a, b) { return a.base - b.base; });
       if (sigs.length) {
         var topBase = sigs[0].base, pair = sigs.filter(function (i) { return i.base < topBase + 6; }).sort(function (a, b) { return a.x - b.x; });   // the first (official) row of signatures
-        var up = async function (lab, rightX) {
-          var x0 = (lab.x + lab.w + 2), x1 = rightX, y0 = (lab.base - 28), y1 = (lab.base + 24);
-          if (x1 - x0 < 30 || y1 - y0 < 15) return null;
+        // vertical bounds that adapt to the layout: from just below the "Name" line above to just above the next line below (full signature band, no clipping)
+        var aboveBase = 0, belowBase = pageH;
+        items.forEach(function (i) { if (i.base < topBase - 5 && i.base > aboveBase) aboveBase = i.base; if (i.base > topBase + 8 && i.base < belowBase) belowBase = i.base; });
+        var y0 = aboveBase > 0 ? aboveBase + 2 : topBase - 26;   // just below the Name line, so tall signature upstrokes are not clipped
+        var y1 = belowBase < pageH ? belowBase - 2 : topBase + 44;
+        var mid = pageW / 2;
+        var up = async function (x0, x1) {
+          if (x1 - x0 < 30 || y1 - y0 < 12) return null;
           var tmp = document.createElement('canvas'); tmp.width = Math.round((x1 - x0) * S); tmp.height = Math.round((y1 - y0) * S);
           tmp.getContext('2d').drawImage(cv, Math.round(x0 * S), Math.round(y0 * S), tmp.width, tmp.height, 0, 0, tmp.width, tmp.height);
-          var b = await new Promise(function (res) { tmp.toBlob(function (x) { res(x); }, 'image/jpeg', 0.85); });
+          var b = await new Promise(function (res) { tmp.toBlob(function (x) { res(x); }, 'image/jpeg', 0.9); });
           if (!b) return null;
           try { var u = await phPost('a=svcup&sr=' + encodeURIComponent(sr) + '&kind=extra', b, 'image/jpeg'); return u.path; } catch (e) { return null; }
         };
-        if (pair[0]) { if (say) say('Keeping the signatures…'); out.sup = await up(pair[0], pair[1] ? pair[1].x - 4 : pageW - 20); }
-        if (pair[1]) { out.cust = await up(pair[1], pageW - 20); }
+        if (pair[0]) { if (say) say('Keeping the signatures…'); out.sup = await up(pair[0].x + pair[0].w + 1, (pair[1] ? pair[1].x - 3 : mid - 3)); }
+        if (pair[1]) { out.cust = await up(pair[1].x + pair[1].w + 1, pageW - 8); }
       }
     } catch (e) { } finally { try { doc.destroy(); } catch (e) { } }
     return out;
