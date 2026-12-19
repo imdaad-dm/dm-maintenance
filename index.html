@@ -3347,7 +3347,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       SVE = { sr: sr, data: JSON.parse(JSON.stringify(r.data || {})), matMode: 'boq', el: null, onDone: onDone || null };
       SVE.data.lines = SVE.data.lines || []; SVE.data.mats = SVE.data.mats || [];
       if (!SVE.data.lines.length) SVE.data.lines.push({ d: '' });
-      var ov = document.createElement('div'); ov.className = 'sv-ov svc-ov2'; ov.innerHTML = '<div class="sv-sh" role="dialog" aria-modal="true" id="svoEdSh"></div>'; document.body.appendChild(ov); document.body.style.overflow = 'hidden';
+      var ov = document.createElement('div'); ov.className = 'sv-ov svc-ov2'; ov.style.zIndex = '9600'; ov.innerHTML = '<div class="sv-sh" role="dialog" aria-modal="true" id="svoEdSh"></div>'; document.body.appendChild(ov); document.body.style.overflow = 'hidden';
       SVE.el = ov; svoEdDraw();
       try { await svcCatalog(); } catch (e) { } // preload BOQ for search / unit lookup
       if (SVE.el === ov) svoEdSearch();
@@ -3710,7 +3710,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.04';
+  var DM_VER = 'v5.05';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5290,7 +5290,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         '<div id="rvBody" style="flex:1;overflow:auto;margin:8px 0;background:#e9edf3;border-radius:8px;padding:8px"><div class="notice">Loading…</div></div>' +
         '<div id="rvRetBox" hidden style="margin-bottom:8px"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' + RV_REASONS.map(function (s, k) { return '<button class="btn xs" data-rr="' + k + '">' + esc(s) + '</button>'; }).join('') + '</div><textarea id="rvNote" rows="2" style="width:100%" placeholder="What must the supervisor correct?" aria-label="Note for the supervisor"></textarea><div style="display:flex;gap:8px;margin-top:6px"><button class="btn danger" id="rvRetGo">↩ Send back to the supervisor</button><button class="btn" id="rvRetNo">Cancel</button></div></div>' +
         (undo.length ? '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:.85rem;background:#ecfdf3;border-radius:6px;padding:4px 8px"><span>✓ SR ' + esc(undo[undo.length - 1].sr) + ' approved</span><button class="btn xs" id="rvUndo" title="Undo the last approval (U)">↶ Undo (U)</button></div>' : '') +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="rvOk" style="min-width:140px">' + (appr ? '✓ Keep approved (A)' : '✓ Approve (A)') + '</button><button class="btn danger" id="rvRet">↩ Return (R)</button>' + (q.k === 'svc' ? '<button class="btn" id="rvEdit" title="Edit the report (materials, description…), keeping the signatures">✏️ Edit</button>' : '') + '<button class="btn" id="rvSkip">Skip ›</button>' + (q.k === 'svc' ? '<button class="btn" id="rvPdf">📄 PDF</button>' : '<a class="btn" id="rvNt" target="_blank" rel="noopener">Open in new tab</a>' + (VIEW ? '' : '<button class="btn" id="rvConv" title="Convert to an editable report (keeps the signatures) and fix the materials from BOQ">✏️ Edit (convert)</button>')) + '<button class="btn" id="rvTrade" title="Send to the other trade’s engineer">⇄ Trade</button>' + '<span class="status" id="rvSt3"></span></div></div>';
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="rvOk" style="min-width:140px">' + (appr ? '✓ Keep approved (A)' : '✓ Approve (A)') + '</button><button class="btn danger" id="rvRet">↩ Return (R)</button>' + (q.k === 'svc' ? '<button class="btn" id="rvEdit" title="Edit the report (materials, description…), keeping the signatures">✏️ Edit</button>' : '') + '<button class="btn" id="rvSkip">Skip ›</button>' + (q.k === 'svc' ? '<button class="btn" id="rvPdf">📄 PDF</button>' : '<a class="btn" id="rvNt" target="_blank" rel="noopener">Open in new tab</a>' + (VIEW ? '' : '<button class="btn" id="rvConv" title="Convert to an editable report (keeps the signatures) and fix the materials from BOQ">✏️ Edit (convert)</button>')) + '<span class="status" id="rvSt3"></span></div></div>';
       var ub = ov.querySelector('#rvUndo'); if (ub) ub.onclick = undoLast; rvFull(ov, false); ov.querySelector('#rvFs').onclick = function () { RV.full = !RV.full; rvFull(ov, true); }; ov.querySelector('[data-x]').onclick = close; ov.querySelector('#rvSkip').onclick = function () { skip.push(q.k + ':' + (q.k === 'svc' ? r.sr : r.id)); next(); };
       var tb = ov.querySelector('#rvTrade'); if (tb) tb.onclick = function () { rvTransferTrade(r.sr, svoTrade(r.sr, r), function () { done++; next(); }); };
       var eb = ov.querySelector('#rvEdit'); if (eb) eb.onclick = function () { svoEditReport(r.sr, function (sr) { if (SVO.full && SVO.full[sr]) r.data = SVO.full[sr].data; show(q); }); };
