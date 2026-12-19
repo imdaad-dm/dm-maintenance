@@ -3347,7 +3347,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       SVE = { sr: sr, data: JSON.parse(JSON.stringify(r.data || {})), matMode: 'boq', el: null, onDone: onDone || null };
       SVE.data.lines = SVE.data.lines || []; SVE.data.mats = SVE.data.mats || [];
       if (!SVE.data.lines.length) SVE.data.lines.push({ d: '' });
-      var ov = document.createElement('div'); ov.className = 'sv-ov svc-ov2'; ov.style.zIndex = '9600'; ov.innerHTML = '<div class="sv-sh" role="dialog" aria-modal="true" id="svoEdSh"></div>'; document.body.appendChild(ov); document.body.style.overflow = 'hidden';
+      var ov = document.createElement('div'); ov.className = 'sv-ov svc-ov2'; ov.style.zIndex = '9600'; ov.innerHTML = '<div class="sv-sh" role="dialog" aria-modal="true" id="svoEdSh"></div>'; (document.fullscreenElement || document.body).appendChild(ov); document.body.style.overflow = 'hidden';   // inside the fullscreen element when the review is full screen, else on body
       SVE.el = ov; svoEdDraw();
       try { await svcCatalog(); } catch (e) { } // preload BOQ for search / unit lookup
       if (SVE.el === ov) svoEdSearch();
@@ -3710,7 +3710,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.05';
+  var DM_VER = 'v5.06';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
