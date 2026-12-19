@@ -1376,7 +1376,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
           : '<div class="sv-q">' + (svD(r).need || svD(r).st != null ? 'Marked for a contractor quotation.' : 'Tracker remark: needs a contractor quotation.') + '</div><div class="sv-btns">' + svBtn('b-no', 'no', 'Change to our team', '', null, busy) + svBtn('b-mat', 'mat', '📦 Materials', '', null, busy) + '</div>');
       } else if (st === 'done') {
         acts = '<div class="sv-donel">✓ Completed ' + esc(d.doneAt || '') + '</div>' + (svSigTag(r.id) ? '<div style="margin-top:4px">' + svSigTag(r.id) + '</div>' : '') +
-          (String(d.doneAt || '').slice(0, 10) === today ? '<div class="sv-btns one">' + svBtn('b-undo', 'undo', '↩ Undo (mistake)', '', null, busy) + '</div>' : '');
+          '<div class="sv-btns one">' + svBtn('b-undo', 'undo', '↩ Undo (pressed by mistake)', '', null, busy) + '</div>';
       } else {
         if (!v && st === 'todo') acts += '<div class="sv-q">Contractor quotation needed?</div><div class="sv-btns">' + svBtn('b-yes', 'yes', 'Yes – contractor', '', false, busy) + svBtn('b-no', 'no', 'No – our team', '', false, busy) + '</div>';
         acts += '<div class="sv-btns three">' + (st === 'todo' ? svBtn('b-start', 'start', '▶ Start work', '', null, busy) : '<div class="sv-since">Working since ' + esc(d.startAt || '') + '</div>') +
@@ -1585,7 +1585,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     if (a === 'no') return svCall(row, 'sup_mark', { p_sr: row.id, p_need: 'no' }, 'our team');
     if (a === 'start') return svCall(row, 'sup_log', { p_sr: row.id, p_action: 'start', p_photos: [], p_note: null }, 'work started').then(function (ok) { if (ok) { SV.today.started++; svDraw(); } });
     if (a === 'unstart') { if (!confirm('Undo "Start work" for SR ' + row.id + '? It goes back to To do.')) return; return svCall(row, 'sup_log', { p_sr: row.id, p_action: 'unstart', p_photos: [], p_note: null }, 'start undone').then(function (ok) { if (ok) { SV.today.started = Math.max(0, SV.today.started - 1); svDraw(); } }); }
-    if (a === 'undo') return svCall(row, 'sup_log', { p_sr: row.id, p_action: 'undo', p_photos: [], p_note: null }, 'completion undone').then(function (ok) { if (ok) { SV.today.completed = Math.max(0, SV.today.completed - 1); svDraw(); } });
+    if (a === 'undo') { if (!confirm('Undo "Completed" for SR ' + row.id + '? It goes back to Working.')) return; return svCall(row, 'sup_log', { p_sr: row.id, p_action: 'undo', p_photos: [], p_note: null }, 'completion undone').then(function (ok) { if (ok) { SV.today.completed = Math.max(0, SV.today.completed - 1); svDraw(); } }); }
     if (a === 'done') return svSheetDone(row);
     if (a === 'mat') return svSheetMat(row);
     if (a === 'photos') return svSheetPhotos(row);
@@ -3282,9 +3282,10 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     if (!el) return; SVO.el = el;
     el.innerHTML = '<div class="notice">Loading reports…</div>';
     // light columns only; fetch full details on demand. Use LIMIT, never deep offset paging (that gets slow on big tables).
-    var lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at,prepared_name,rv_status,rv_name,rv_at,rv_note,rv_trade';
+    var lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at,prepared_name,rv_status,rv_name,rv_at,rv_note,rv_trade,rv_rechecked';
     try {
       var pr = await sb.from('svc_reports').select(lite).limit(1);
+      if (pr.error && /rv_rechecked/.test(pr.error.message || '')) { lite = lite.replace(',rv_rechecked', ''); pr = await sb.from('svc_reports').select(lite).limit(1); }
       if (pr.error && /rv_trade/.test(pr.error.message || '')) { lite = lite.replace(',rv_trade', ''); pr = await sb.from('svc_reports').select(lite).limit(1); }
       if (pr.error && /rv_status|rv_name|rv_at|rv_note/.test(pr.error.message || '')) { lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at,prepared_name'; pr = await sb.from('svc_reports').select(lite).limit(1); }
       if (pr.error && /prepared_name/.test(pr.error.message || '')) { lite = 'sr,uid,owner,status,updated_at,signed_at,mx_at'; }
@@ -3377,7 +3378,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         : '<div class="svc-search">🔍 <input id="svoEdQ" type="search" placeholder="Search the BOQ list (e.g. paint, LED, valve)" autocomplete="off"></div><div id="svoEdRes" class="svc-res"></div>') +
       '<div style="margin-top:10px"><b>Selected (' + d.mats.length + ')</b>' + (d.mats.length ? d.mats.map(function (x, i) { return '<div class="svc-mrow"><span class="svc-n">' + (i + 1) + '</span><span class="svc-md">' + esc(x.d) + (x.line ? '<small> · BOQ ' + esc(x.line) + '</small>' : '<small> · <span class="svc-mtag">manual</span></small>') + '</span><span class="svc-qty"><input data-edmq="' + i + '" type="number" inputmode="decimal" min="0" step="any" value="' + esc(x.q) + '" aria-label="Quantity">' + (x.u ? '<span class="svc-u">' + esc(x.u) + '</span>' : '') + '</span><button class="svc-x2" data-edmx="' + i + '" aria-label="Remove">✕</button></div>'; }).join('') : '<p class="sv-hint">No material.</p>') + '</div></section>' +
       // other fields
-      '<section class="svc-card"><h4>Other</h4><div class="svc-grid"><div class="svc-f"><label for="svoEdTeam">Completed by team (name)</label><input id="svoEdTeam" class="svc-inp" value="' + esc(d.team || '') + '"></div></div><div class="svc-grid" style="margin-top:6px"><div class="svc-f half"><label for="svoEdFrom">Date/time from</label><input id="svoEdFrom" class="svc-inp" value="' + esc(d.from || '') + '"></div><div class="svc-f half"><label for="svoEdTo">Date/time to</label><input id="svoEdTo" class="svc-inp" value="' + esc(d.to || '') + '"></div></div></section>' +
+      '<section class="svc-card"><h4>Other</h4><div class="svc-grid"><div class="svc-f"><label for="svoEdTeam">Completed by team (name)</label><input id="svoEdTeam" class="svc-inp" value="' + esc(d.team || '') + '"></div></div><div class="svc-grid" style="margin-top:6px"><div class="svc-f half"><label for="svoEdFrom">Attended from</label><input id="svoEdFrom" type="datetime-local" class="svc-inp" value="' + esc(String(d.from || '').slice(0, 16)) + '"></div><div class="svc-f half"><label for="svoEdTo">Attended to</label><input id="svoEdTo" type="datetime-local" class="svc-inp" value="' + esc(String(d.to || '').slice(0, 16)) + '"></div></div></section>' +
       '</div><div class="svc-foot"><button class="btn" id="svoEdCancel">Cancel</button><button class="btn primary" id="svoEdSave">✔ Save &amp; approve</button><span class="status" id="svoEdSt"></span></div>';
     sh.innerHTML = h;
     var cls = function () { var re = SVE && SVE.onDone; svoEdClose(); if (!re) svcOffice(SVO.el); };
@@ -3465,7 +3466,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       if (f.trade) { var tr = svoTrade(u.sr, u.raw); if (f.trade === 'none' ? tr !== '' : tr !== f.trade) return false; }
       if (f.own && u.owner !== f.own) return false;
       if (f.st) { if (f.st === 'wait') { if (u.kind !== 'svc' || ['ready', 'sent'].indexOf(u.status) < 0) return false; } else if (f.st === 'draft') { if (u.kind !== 'svc' || u.status !== 'draft') return false; } else if (f.st === 'signed') { if (!(u.kind === 'svc' && u.status === 'signed') && u.kind !== 'ext') return false; } }
-      if (f.rv) { if (f.rv === 'pending' && u.rv !== 'pending') return false; if (f.rv === 'approved' && u.rv !== 'approved') return false; if (f.rv === 'returned' && u.rv !== 'returned') return false; }
+      if (f.rv) { if (f.rv === 'pending' && u.rv !== 'pending') return false; if (f.rv === 'approved' && !(u.rv === 'approved' && !(u.raw && u.raw.rv_rechecked))) return false; if (f.rv === 'rechecked' && !(u.kind === 'svc' && u.raw && u.raw.rv_rechecked)) return false; if (f.rv === 'returned' && u.rv !== 'returned') return false; }
       if (f.rvday) { if (svoDayDxb(u.raw && u.raw.rv_at) !== f.rvday) return false; }
       if (f.mx === 'need' && !svoNeedsDl(u)) return false;
       if (f.mx === 'closed' && !svoMxDlClosed(u.sr)) return false;
@@ -3480,7 +3481,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   function svoRvWho(u) { return (u.raw.rv_name || u.raw.rv_at) ? '<div class="muted" style="font-size:.72rem">' + esc(u.raw.rv_name || '') + (u.raw.rv_at ? (u.raw.rv_name ? ' · ' : '') + esc(dmDxb(u.raw.rv_at)) : '') + '</div>' : ''; }
   function svoRvCell(u) {
     if (u.kind === 'svc' && u.raw.status !== 'signed') return u.raw.rv_status === 'returned' ? '<span class="pill bad" title="' + esc(u.raw.rv_note || '') + '">Returned</span>' + svoRvWho(u) : '—';
-    if (u.rv === 'approved') return '<span class="pill good">Approved</span>' + svoRvWho(u);
+    if (u.rv === 'approved') return '<span class="pill good">Approved</span>' + (u.raw && u.raw.rv_rechecked ? ' <span class="pill" style="background:#e7f0ff;color:#1a56db;border-color:#bcd4ff">↻ Re-reviewed</span>' : '') + svoRvWho(u);
     if (u.rv === 'returned') return '<span class="pill bad" title="' + esc(u.raw.rv_note || '') + '">Returned</span>' + svoRvWho(u);
     if (u.rv === 'pending') { var tr = svoTrade(u.sr, u.raw); return '<span class="pill avg">Waiting' + (tr ? ' ' + tr : '') + '</span>'; }
     return '—';
@@ -3504,7 +3505,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     // filters
     h += '<div class="filters" style="margin:12px 0 8px;padding:0"><div class="f"><label for="svoType">Type</label><select id="svoType">' + o('', 'All', f.type) + o('svc', 'Phone report', f.type) + o('ext', 'Email PDF', f.type) + '</select></div>' +
       '<div class="f"><label for="svoTr">Trade</label><select id="svoTr">' + o('', 'All', f.trade) + o('Civil', 'Civil', f.trade) + o('MEP', 'MEP', f.trade) + o('none', 'Unassigned', f.trade) + '</select></div>' +
-      '<div class="f"><label for="svoRv">Review</label><select id="svoRv">' + o('', 'All', f.rv) + o('pending', 'Waiting review', f.rv) + o('approved', 'Approved', f.rv) + o('returned', 'Returned', f.rv) + '</select></div>' +
+      '<div class="f"><label for="svoRv">Review</label><select id="svoRv">' + o('', 'All', f.rv) + o('pending', 'Waiting review', f.rv) + o('approved', 'Approved', f.rv) + o('rechecked', 'Re-reviewed', f.rv) + o('returned', 'Returned', f.rv) + '</select></div>' +
       '<div class="f"><label for="svoRvDay">Review date</label><div style="display:flex;gap:4px"><input id="svoRvDay" type="date" value="' + esc(f.rvday || '') + '" title="Reports reviewed (approved / returned) on this day" style="flex:1;min-width:0"><button class="btn xs" id="svoRvToday" type="button" title="Today">Today</button>' + (f.rvday ? '<button class="btn xs" id="svoRvClr" type="button" title="Clear">✕</button>' : '') + '</div></div>' +
       '<div class="f"><label for="svoMx">Maximo</label><select id="svoMx">' + o('', 'All', f.mx) + o('need', 'Needs close (download)', f.mx) + o('closed', 'Closed (COMP/CLOSE/CAN)', f.mx) + o('uploaded', 'Marked uploaded', f.mx) + '</select></div>' +
       '<div class="f"><label for="svoOw">Supervisor</label><select id="svoOw">' + o('', 'All', f.own) + owners.map(function (x) { return o(x, x, f.own); }).join('') + '</select></div>' +
@@ -3710,7 +3711,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.07';
+  var DM_VER = 'v5.09';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
