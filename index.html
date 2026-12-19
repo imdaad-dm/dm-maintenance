@@ -3466,7 +3466,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       if (f.trade) { var tr = svoTrade(u.sr, u.raw); if (f.trade === 'none' ? tr !== '' : tr !== f.trade) return false; }
       if (f.own && u.owner !== f.own) return false;
       if (f.st) { if (f.st === 'wait') { if (u.kind !== 'svc' || ['ready', 'sent'].indexOf(u.status) < 0) return false; } else if (f.st === 'draft') { if (u.kind !== 'svc' || u.status !== 'draft') return false; } else if (f.st === 'signed') { if (!(u.kind === 'svc' && u.status === 'signed') && u.kind !== 'ext') return false; } }
-      if (f.rv) { if (f.rv === 'pending' && u.rv !== 'pending') return false; if (f.rv === 'approved' && !(u.rv === 'approved' && !(u.raw && u.raw.rv_rechecked))) return false; if (f.rv === 'rechecked' && !(u.kind === 'svc' && u.raw && u.raw.rv_rechecked)) return false; if (f.rv === 'returned' && u.rv !== 'returned') return false; }
+      if (f.rv) { if (f.rv === 'pending' && u.rv !== 'pending') return false; if (f.rv === 'approved' && !(u.rv === 'approved' && !(u.raw && u.raw.rv_rechecked))) return false; if (f.rv === 'rechecked' && !(u.raw && u.raw.rv_rechecked)) return false; if (f.rv === 'returned' && u.rv !== 'returned') return false; }
       if (f.rvday) { if (svoDayDxb(u.raw && u.raw.rv_at) !== f.rvday) return false; }
       if (f.mx === 'need' && !svoNeedsDl(u)) return false;
       if (f.mx === 'closed' && !svoMxDlClosed(u.sr)) return false;
@@ -3711,7 +3711,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.09';
+  var DM_VER = 'v5.10';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
