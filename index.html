@@ -3310,7 +3310,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     svoDraw();   // show the list at once; the rest fills in and redraws
     (async function () {
       try { var sg = await sb.from('svc_settings').select('uid,sig_path'); SVO.sig = {}; (sg.data || []).forEach(function (x) { if (x.sig_path) SVO.sig[x.uid] = x.sig_path; }); } catch (e) { SVO.sig = SVO.sig || {}; }
-      try { var ex = await sb.rpc('ext_list'); SVO.ext = ex.error ? [] : (ex.data || []); } catch (e) { SVO.ext = []; }
+      try { SVO.ext = await rvRpcAll('ext_list'); } catch (e) { try { var ex = await sb.rpc('ext_list'); SVO.ext = ex.error ? [] : (ex.data || []); } catch (e2) { SVO.ext = []; } }   // page through ALL email PDFs (Supabase caps a single call at 1000)
       try { var cn = await sb.rpc('rv_counts'); SVO.cnt = cn.error ? null : (cn.data || null); } catch (e) { SVO.cnt = null; }
       RV.ext = SVO.ext; RV.last = {}; (SVO.ext || []).forEach(function (x) { var l = RV.last[x.sr]; if (!l || String(x.up_at) > String(l.up_at)) RV.last[x.sr] = x; });
       if (SVO.el === el && document.body.contains(el)) svoDraw();
@@ -3723,7 +3723,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.11';
+  var DM_VER = 'v5.12';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
