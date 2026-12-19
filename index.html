@@ -1437,6 +1437,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var q = SV.q.trim().toLowerCase(), tab = SV.rwTab || 'open';
     var all = (SV.rw || []).filter(function (x) { return svInArea(x) && (!q || (x.id + ' ' + (x.wo || '') + ' ' + (x.summary || '') + ' ' + (x.locd || '') + ' ' + (x.memo || '')).toLowerCase().indexOf(q) >= 0); });
     var open = all.filter(function (x) { return !svRwDone(x); }), done = all.filter(svRwDone), list = (tab === 'done' ? done : open).sort(function (a, b) { return a.rd - b.rd; });
+    if (SV.focus) { var rf = list.filter(function (x) { return x.id === SV.focus; }); if (rf.length) list = rf.concat(list.filter(function (x) { return x.id !== SV.focus; })); }
     var h = '<div class="svc-tabs" role="tablist"><button role="tab" class="svc-tab" data-rwt="open" aria-selected="' + (tab === 'open') + '">To redo' + (open.length ? ' <i>' + open.length + '</i>' : '') + '</button><button role="tab" class="svc-tab" data-rwt="done" aria-selected="' + (tab === 'done') + '">Done / to office (' + done.length + ')</button></div>' +
       '<div class="sv-hint" style="margin:0 0 8px">DM sent these reports back. Make the report again (photos before and after + customer signature) and send it to the customer.</div>';
     h += list.slice(0, 200).map(function (x) {
@@ -1472,6 +1473,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var q = SV.q.trim().toLowerCase();
     var list = (SV.closed || []).filter(function (x) { return svInArea(x) && (!q || (x.id + ' ' + (x.wo || '') + ' ' + (x.summary || '') + ' ' + (x.locd || '') + ' ' + (x.area || '')).toLowerCase().indexOf(q) >= 0); })
       .sort(function (a, b) { return ((a.mx_closed_at ? 1 : 0) - (b.mx_closed_at ? 1 : 0)) || (String(a.signed_at) < String(b.signed_at) ? -1 : 1); });
+    if (SV.focus) { var cf = list.filter(function (x) { return x.id === SV.focus; }); if (cf.length) list = cf.concat(list.filter(function (x) { return x.id !== SV.focus; })); }
     var html = '<div class="sv-hint" style="margin:0 0 8px">Signed by the customer. They stay here until the SR is closed in Maximo (then 7 more days).</div>' + list.slice(0, 200).map(function (x) {
       return '<article class="sv-card s-closed" data-id="' + esc(x.id) + '"><div class="sv-row"><b class="sv-sr">SR ' + esc(x.id) + '</b>' + svClosedPill(x) + '<span class="sv-days' + (!x.mx_closed_at && svDaysSince(x.signed_at) > 30 ? ' old' : '') + '">' + svDaysSince(x.signed_at) + ' d</span></div>' +
         '<div class="sv-meta">' + esc(SV_TR[x.tr] || x.tr || '') + ' · Zone ' + esc(x.fz || '?') + ' · ' + esc(svArea(x)) + (x.wo ? ' · WO ' + esc(x.wo) : '') + '</div>' +
@@ -1516,7 +1518,17 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   // customer signature state of an SR: 'signed' | 'unsigned' (report started, not signed) | ''
   function svSig(sr) { if (!svcOn()) return ''; var st = svcOf(sr).st; return st === 'signed' ? 'signed' : (['draft', 'ready', 'sent'].indexOf(st) >= 0 ? 'unsigned' : ''); }
   function svSigTag(sr) { var s = svSig(sr); return s === 'signed' ? '<span class="svc-pill svc-p-good">✓ Signed by customer</span>' : s === 'unsigned' ? '<span class="svc-pill svc-p-warn">✎ Not signed yet</span>' : ''; }
-  function svGoTo(id, f) { SV.q = ''; SV.sig = 'all'; SV.focus = id; SV.f = f || 'todo'; svDraw(); setTimeout(function () { var el = document.querySelector('#svList [data-id="' + id + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hl'); setTimeout(function () { el.classList.remove('hl'); }, 2500); } SV.focus = null; }, 90); }
+  function svGoTo(id, f) {
+    SV.q = ''; SV.sig = 'all';
+    var row = SV.rows.filter(function (r) { return r.id === id; })[0];
+    if (row && !flagActive(id)) { SV.f = svState(row); SV.focus = null; svDraw(); return svShowJob(id); }   // open work: open its job sheet directly
+    SV.focus = id;
+    SV.f = (SV.rw || []).some(function (x) { return x.id === id && !svRwDone(x); }) ? 'rw'
+      : (SV.reps || []).some(function (x) { return x.id === id; }) ? 'rep'
+        : (SV.closed || []).some(function (x) { return x.id === id; }) ? 'closed' : (f || 'todo');
+    svDraw();
+    setTimeout(function () { var el = document.querySelector('#svList [data-id="' + id + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hl'); setTimeout(function () { el.classList.remove('hl'); }, 2500); } SV.focus = null; }, 110);
+  }
   // one search box across all the supervisor's tabs: To do / Working / Done / Contractor / Rework / needs report
   function svSearchList(q) {
     var sig = SV.sig || 'all', byId = {};
@@ -3711,7 +3723,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.10';
+  var DM_VER = 'v5.11';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
