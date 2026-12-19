@@ -3710,7 +3710,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.06';
+  var DM_VER = 'v5.07';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5263,7 +5263,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       if (!ov.querySelector('#rvBody')) ov.innerHTML = '<div class="ppo-box"><div class="notice">Opening the next report…</div></div>'; else ov.querySelector('#rvBody').innerHTML = '<div class="notice">Opening the next report…</div>';
       var res = await Promise.all([appr ? sb.rpc('rv_appr_next', { p_skip: skip }) : sb.rpc('rv_next', { p_kind: kind || '', p_skip: skip }), sb.rpc('rv_counts')]); busy = false;
       if (res[0].error) { ov.innerHTML = '<div class="ppo-box"><b>Could not open the next report</b><p>' + esc(res[0].error.message) + '</p><button class="btn primary" data-x="1">Close</button></div>'; ov.querySelector('[data-x]').onclick = close; return; }
-      var c = res[1].data || {}; left = appr ? (c.appr || 0) : kind === 'svc' ? c.svc : kind === 'ext' ? c.ext : (c.svc || 0) + (c.ext || 0);
+      var c = res[1].data || {}; left = appr ? Math.max(0, (c.appr || 0) - skip.length) : kind === 'svc' ? c.svc : kind === 'ext' ? c.ext : (c.svc || 0) + (c.ext || 0);
       if (!res[0].data) { ov.innerHTML = '<div class="ppo-box"><b>Review finished</b><p>' + done + ' report(s) reviewed by you. Nothing more is free in this list' + (c.busy ? ' (' + c.busy + ' are open with other engineers right now)' : '') + (skip.length ? '; you skipped ' + skip.length : '') + '.</p>' + (undo.length ? '<p><button class="btn" id="rvUndo">↶ Undo the approval of SR ' + esc(undo[undo.length - 1].sr) + '</button></p><p class="status" id="rvSt3"></p>' : '') + '<button class="btn primary" data-x="1">Close</button></div>'; ov.querySelector('[data-x]').onclick = close; var ub0 = ov.querySelector('#rvUndo'); if (ub0) ub0.onclick = undoLast; return; }
       cur = res[0].data; var hk = { p_kind: cur.k, p_key: String(cur.k === 'svc' ? cur.r.sr : cur.r.id) };
       if (!appr) beat = setInterval(function () { sb.rpc('rv_claim', hk).then(function () { }, function () { }); }, 4 * 60e3);
@@ -5325,6 +5325,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         busy = false;
         if (res.error) { if (/already reviewed|another engineer/i.test(res.error.message || '')) next(); else setMsg('rvSt3', res.error.message, 'err'); return; }
         if (ok && !appr) { undo.push({ k: q.k, key: String(q.k === 'svc' ? r.sr : r.id), sr: r.sr }); if (undo.length > 20) undo.shift(); }
+        if (appr) skip.push((q.k === 'svc' ? 'svc:' + r.sr : 'ext:' + r.id));   // re-reviewed one stays approved; skip it so the next one opens
         done++; next();
       };
       ov.querySelector('#rvOk').onclick = function () { decide(true, ''); };
