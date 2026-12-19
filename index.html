@@ -1522,10 +1522,13 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     SV.q = ''; SV.sig = 'all';
     var row = SV.rows.filter(function (r) { return r.id === id; })[0];
     if (row && !flagActive(id)) { SV.f = svState(row); SV.focus = null; svDraw(); return svShowJob(id); }   // open work: open its job sheet directly
+    var inRw = (SV.rw || []).some(function (x) { return x.id === id && !svRwDone(x); });
+    var inRep = (SV.reps || []).some(function (x) { return x.id === id; });
+    if ((inRw || inRep) && typeof svcOn === 'function' && svcOn() && !flagActive(id)) {   // needs a report / rework: open the report form directly
+      SV.f = inRw ? 'rw' : 'rep'; SV.focus = null; svDraw(); return svcOpen(id);
+    }
     SV.focus = id;
-    SV.f = (SV.rw || []).some(function (x) { return x.id === id && !svRwDone(x); }) ? 'rw'
-      : (SV.reps || []).some(function (x) { return x.id === id; }) ? 'rep'
-        : (SV.closed || []).some(function (x) { return x.id === id; }) ? 'closed' : (f || 'todo');
+    SV.f = inRw ? 'rw' : inRep ? 'rep' : (SV.closed || []).some(function (x) { return x.id === id; }) ? 'closed' : (f || 'todo');
     svDraw();
     setTimeout(function () { var el = document.querySelector('#svList [data-id="' + id + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('hl'); setTimeout(function () { el.classList.remove('hl'); }, 2500); } SV.focus = null; }, 110);
   }
@@ -3723,7 +3726,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.12';
+  var DM_VER = 'v5.13';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
