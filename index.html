@@ -1956,6 +1956,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       try {
         var ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names,team_of,perms,eng_trade').order('created_at'); if (ur0.error && /eng_trade/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names,team_of,perms').order('created_at'); if (ur0.error && /perms/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names,team_of').order('created_at'); if (ur0.error && /team_of/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password,sup_names').order('created_at'); if (ur0.error && /sup_names/.test(ur0.error.message || '')) ur0 = await sb.from('profiles').select('id,email,full_name,role,active,created_at,must_set_password').order('created_at'); USERS = chk(ur0);
         var SUPN = (h.supNames ? h.supNames() : []);
+        var RCK = null; try { var rwk = await sb.rpc('rv_recheck_who'); if (!rwk.error) RCK = rwk.data; } catch (e) { }   // the one engineer assigned to re-review approved reports
         try { var scr = await sb.rpc('sup_scope_list'); if (!scr.error) { RAWC.scope = scr.data || []; } } catch (e) { }
         var UQ = (drawUsers.q || ''), grp = ROLES.map(function (r) { return r[0]; }).concat(['']);
         var byRole = {}; USERS.forEach(function (u) { var k = grp.indexOf(u.role || '') >= 0 ? (u.role || '') : ''; (byRole[k] = byRole[k] || []).push(u); });
@@ -1966,6 +1967,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
             (me ? '' : ' <button class="btn xs" data-utp="' + u.id + '" data-uem="' + esc(u.email) + '" title="Set a temporary password (no email); the person chooses a new one at first sign-in">Temp password</button>') +
             (u.role === 'supervisor' ? ' <button class="btn xs" data-uwa="' + u.id + '" title="Civil / MEP / both, zones and areas of this supervisor">Work area</button>' : '') +
             (u.role === 'imdaad_engineer' ? ' <button class="btn xs" data-uet="' + u.id + '" title="Which reports this engineer reviews: Civil, MEP or both">Reviews: ' + esc((u.eng_trade ? (u.eng_trade === 'CIVIL' ? 'Civil' : u.eng_trade === 'MEP' ? 'MEP' : 'Both') : 'Both')) + '</button>' : '') +
+            (u.role === 'imdaad_engineer' ? ' <button class="btn xs" data-urc="' + u.id + '"' + (u.id === RCK ? ' style="border-color:#2e7d32;color:#2e7d32;font-weight:600"' : '') + ' title="Only this one engineer (plus the admin) can re-review already-approved reports">↻ Re-review: ' + (u.id === RCK ? 'ON' : 'off') + '</button>' : '') +
             (me ? '' : ' <button class="btn xs danger" data-udel="' + u.id + '" data-uem="' + esc(u.email) + '">Delete</button>') + '</td></tr><tr class="upm-row" id="upm_' + u.id + '" hidden><td colspan="7"></td></tr>';
         };
         el.innerHTML = '<div class="f" style="max-width:360px;margin:0 0 10px"><label for="uSrch">Search users</label><input id="uSrch" type="search" placeholder="Name, email, role or supervisor name" value="' + esc(UQ) + '"></div>' +
@@ -1985,6 +1987,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         $('#uSrch').oninput = uFilter; if (UQ) uFilter();
         Array.prototype.forEach.call(document.querySelectorAll('[data-uwa]'), function (b) { b.onclick = function () { workAreaSheet(USERS.filter(function (x) { return x.id === b.getAttribute('data-uwa'); })[0]); }; });
         Array.prototype.forEach.call(document.querySelectorAll('[data-uet]'), function (b) { b.onclick = function () { engTradeSheet(USERS.filter(function (x) { return x.id === b.getAttribute('data-uet'); })[0]); }; });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-urc]'), function (b) { b.onclick = async function () { var id = b.getAttribute('data-urc'), on = id !== RCK, u0 = USERS.filter(function (x) { return x.id === id; })[0]; if (on && !confirm('Make ' + ((u0 && (u0.full_name || u0.email)) || 'this engineer') + ' the only engineer (besides the admin) who can re-review approved reports? Any other engineer currently assigned is removed.')) return; b.disabled = true; var r = await sb.rpc('rv_recheck_set', { p_uid: id, p_on: on }); if (r.error) { b.disabled = false; return alert(/rv_recheck_set|does not exist|rv_recheck|column/i.test(r.error.message || '') ? 'Run update 61 in Supabase first.' : r.error.message); } drawUsers(); }; });
         Array.prototype.forEach.call(document.querySelectorAll('[data-us]'), function (b) {
           b.onclick = async function () {
             var id = b.getAttribute('data-us'), q = function (a) { return document.querySelector('[' + a + '="' + id + '"]'); };
@@ -3495,7 +3498,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var h = '<div class="kpis">' +
       [['Waiting engineer review', k.pend, 'phone + email PDF'], ['Approved', k.appr, 'ready for Maximo'], ['Needs Maximo close', k.need, 'approved, still open'], ['Drafts on phones', k.draft, 'not finished'], ['Waiting for customer', k.wait, 'ready or link sent']].map(function (x) { return '<div class="kpi"><span class="l">' + x[0] + '</span><span class="v">' + x[1] + '</span><span class="s">' + x[2] + '</span></div>'; }).join('') + '</div>';
     // review + email-PDF upload panel
-    if (svoCanReview()) h += '<div class="panel" style="margin-top:12px"><h3>Engineer review<small>' + (svoIsOp() || (profile && profile.role === 'admin') ? 'You review every trade.' : 'You review reports of your trade (Civil / MEP) and the unassigned ones.') + ' One at a time, oldest first.</small></h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="svoRvGo"' + (revN ? '' : ' disabled') + '>▶ Start review (' + revN + ')</button><button class="btn" id="svoRvAppr"' + ((cnt.appr || 0) ? '' : ' disabled') + ' title="Re-open reports you already approved: edit, return to the supervisor, or keep approved">↻ Re-review approved (' + (cnt.appr || 0) + ')</button>' + (cnt.busy ? '<span class="muted">' + cnt.busy + ' open with other engineers now</span>' : '') + '</div>' +
+    if (svoCanReview()) h += '<div class="panel" style="margin-top:12px"><h3>Engineer review<small>' + (svoIsOp() || (profile && profile.role === 'admin') ? 'You review every trade.' : 'You review reports of your trade (Civil / MEP) and the unassigned ones.') + ' One at a time, oldest first.</small></h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="svoRvGo"' + (revN ? '' : ' disabled') + '>▶ Start review (' + revN + ')</button>' + (cnt.recheck ? '<button class="btn" id="svoRvAppr"' + ((cnt.appr || 0) ? '' : ' disabled') + ' title="Re-open reports already approved: edit, return to the supervisor, or keep approved">↻ Re-review approved (' + (cnt.appr || 0) + ')</button>' : '') + (cnt.busy ? '<span class="muted">' + cnt.busy + ' open with other engineers now</span>' : '') + '</div>' +
       (!VIEW ? '<div class="form" style="margin-top:10px"><div class="f"><label for="rvF">Upload service reports received by email (PDF)</label><input type="file" id="rvF" accept="application/pdf,.pdf" multiple></div></div>' +
         '<div style="margin-top:6px">' + (apCanEdit() ? '<button class="btn" id="rvMiss">⬇ SRs without a dashboard report (Excel)</button>' + (profile.role === 'admin' ? ' <button class="btn" id="rvEm">⬇ Email reports list (Excel)</button>' : '') : '') + ' <span class="status" id="rvSt0"></span></div><div id="rvPend"></div><div class="status" id="rvSt1"></div>' : '') + '</div>';
     // filters
@@ -3707,7 +3710,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.01';
+  var DM_VER = 'v5.03';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5123,6 +5126,56 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     try { doc.destroy(); } catch (e) { }
     return { data: d, photos: ph };
   }
+  // crop the two official signatures (Completed by team + Confirmed by customer) from the PDF page image, keep them for the converted report
+  async function rvPdfSigs(blob, sr, say) {
+    var out = { sup: null, cust: null, custName: '', custDesig: '' };
+    if (window.DM_LOCAL_LIBS) return out;
+    if (!window.pdfjsLib) await svcLib('pdfjs', function () { return !!window.pdfjsLib; });
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    var doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+    try {
+      var page = await doc.getPage(1), vp1 = page.getViewport({ scale: 1 }), pageH = vp1.height, pageW = vp1.width, S = 3;
+      var vp = page.getViewport({ scale: S }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      var tc = await page.getTextContent();
+      var items = tc.items.filter(function (i) { return i.str && i.str.trim(); }).map(function (i) { return { s: i.str.trim(), x: i.transform[4], base: pageH - i.transform[5], w: i.width || 0 }; });
+      var all = items.slice().sort(function (a, b) { return a.base - b.base || a.x - b.x; }).map(function (i) { return i.s; }).join(' ');
+      var nm = all.match(/Confirmed by Customer:?\s*Name:\s*(.*?)\s*(?:Designation:\s*([^]*?))?\s*(?:Signature|If you have|For Imdaad|$)/i); if (nm) { out.custName = (nm[1] || '').trim().slice(0, 60); out.custDesig = (nm[2] || '').trim().slice(0, 40); }
+      var sigs = items.filter(function (i) { return /signature/i.test(i.s); }).sort(function (a, b) { return a.base - b.base; });
+      if (sigs.length) {
+        var topBase = sigs[0].base, pair = sigs.filter(function (i) { return i.base < topBase + 6; }).sort(function (a, b) { return a.x - b.x; });   // the first (official) row of signatures
+        var up = async function (lab, rightX) {
+          var x0 = (lab.x + lab.w + 2), x1 = rightX, y0 = (lab.base - 28), y1 = (lab.base + 24);
+          if (x1 - x0 < 30 || y1 - y0 < 15) return null;
+          var tmp = document.createElement('canvas'); tmp.width = Math.round((x1 - x0) * S); tmp.height = Math.round((y1 - y0) * S);
+          tmp.getContext('2d').drawImage(cv, Math.round(x0 * S), Math.round(y0 * S), tmp.width, tmp.height, 0, 0, tmp.width, tmp.height);
+          var b = await new Promise(function (res) { tmp.toBlob(function (x) { res(x); }, 'image/jpeg', 0.85); });
+          if (!b) return null;
+          try { var u = await phPost('a=svcup&sr=' + encodeURIComponent(sr) + '&kind=extra', b, 'image/jpeg'); return u.path; } catch (e) { return null; }
+        };
+        if (pair[0]) { if (say) say('Keeping the signatures…'); out.sup = await up(pair[0], pair[1] ? pair[1].x - 4 : pageW - 20); }
+        if (pair[1]) { out.cust = await up(pair[1], pageW - 20); }
+      }
+    } catch (e) { } finally { try { doc.destroy(); } catch (e) { } }
+    return out;
+  }
+  // convert an email PDF into an editable signed report (keeps the signatures), then open the editor
+  async function rvConvertPdf(ext, onDone) {
+    var sr = ext.sr;
+    try {
+      setMsg('rvSt3', 'Reading the PDF…');
+      var blob = await rvPdfBlob(ext.path); await rvPdfCheck(blob);
+      var pre = await rvPdfDraft(blob, sr, function (t) { setMsg('rvSt3', t); });
+      var sig = await rvPdfSigs(blob, sr, function (t) { setMsg('rvSt3', t); });
+      var cust = { name: sig.custName || '', designation: sig.custDesig || '', sig: sig.cust || null, method: 'onsite' };
+      setMsg('rvSt3', 'Creating the editable report…');
+      var r = await sb.rpc('svc_from_pdf', { p_sr: sr, p_data: pre.data || {}, p_photos: pre.photos || {}, p_sup_sig: sig.sup || null, p_cust: cust });
+      if (r.error) throw r.error;
+      if (SVO.full) delete SVO.full[sr];
+      setMsg('rvSt3', 'Opening the editor…');
+      svoEditReport(sr, onDone);
+    } catch (e) { setMsg('rvSt3', 'Could not convert: ' + (e.message || String(e)), 'err'); }
+  }
   // the SR number: file name first, otherwise the text of the PDF
   function rvSrFromName(n) { n = String(n || '').replace(/\.pdf$/i, ''); var m = n.match(/S\.?R\.?[\s_\-#:.]*(?:No\.?[\s_\-#:.]*)?(\d{3,9})(?![0-9])/i); if (m) return m[1]; var all = n.match(/\d+/g) || []; all = all.filter(function (x) { return x.length >= 3 && x.length <= 9; }); return (n.match(/\d+/g) || []).length === 1 && all.length === 1 ? all[0] : ''; }
   async function rvSrFromText(file) {
@@ -5236,10 +5289,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         '<div id="rvBody" style="flex:1;overflow:auto;margin:8px 0;background:#e9edf3;border-radius:8px;padding:8px"><div class="notice">Loading…</div></div>' +
         '<div id="rvRetBox" hidden style="margin-bottom:8px"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' + RV_REASONS.map(function (s, k) { return '<button class="btn xs" data-rr="' + k + '">' + esc(s) + '</button>'; }).join('') + '</div><textarea id="rvNote" rows="2" style="width:100%" placeholder="What must the supervisor correct?" aria-label="Note for the supervisor"></textarea><div style="display:flex;gap:8px;margin-top:6px"><button class="btn danger" id="rvRetGo">↩ Send back to the supervisor</button><button class="btn" id="rvRetNo">Cancel</button></div></div>' +
         (undo.length ? '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:.85rem;background:#ecfdf3;border-radius:6px;padding:4px 8px"><span>✓ SR ' + esc(undo[undo.length - 1].sr) + ' approved</span><button class="btn xs" id="rvUndo" title="Undo the last approval (U)">↶ Undo (U)</button></div>' : '') +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="rvOk" style="min-width:140px">' + (appr ? '✓ Keep approved (A)' : '✓ Approve (A)') + '</button><button class="btn danger" id="rvRet">↩ Return (R)</button>' + (q.k === 'svc' ? '<button class="btn" id="rvEdit" title="Edit the report (materials, description…), keeping the signatures">✏️ Edit</button>' : '') + '<button class="btn" id="rvSkip">Skip ›</button>' + (q.k === 'svc' ? '<button class="btn" id="rvPdf">📄 PDF</button>' : '<a class="btn" id="rvNt" target="_blank" rel="noopener">Open in new tab</a>') + '<button class="btn" id="rvTrade" title="Send to the other trade’s engineer">⇄ Trade</button>' + '<span class="status" id="rvSt3"></span></div></div>';
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="rvOk" style="min-width:140px">' + (appr ? '✓ Keep approved (A)' : '✓ Approve (A)') + '</button><button class="btn danger" id="rvRet">↩ Return (R)</button>' + (q.k === 'svc' ? '<button class="btn" id="rvEdit" title="Edit the report (materials, description…), keeping the signatures">✏️ Edit</button>' : '') + '<button class="btn" id="rvSkip">Skip ›</button>' + (q.k === 'svc' ? '<button class="btn" id="rvPdf">📄 PDF</button>' : '<a class="btn" id="rvNt" target="_blank" rel="noopener">Open in new tab</a>' + (VIEW ? '' : '<button class="btn" id="rvConv" title="Convert to an editable report (keeps the signatures) and fix the materials from BOQ">✏️ Edit (convert)</button>')) + '<button class="btn" id="rvTrade" title="Send to the other trade’s engineer">⇄ Trade</button>' + '<span class="status" id="rvSt3"></span></div></div>';
       var ub = ov.querySelector('#rvUndo'); if (ub) ub.onclick = undoLast; rvFull(ov, false); ov.querySelector('#rvFs').onclick = function () { RV.full = !RV.full; rvFull(ov, true); }; ov.querySelector('[data-x]').onclick = close; ov.querySelector('#rvSkip').onclick = function () { skip.push(q.k + ':' + (q.k === 'svc' ? r.sr : r.id)); next(); };
       var tb = ov.querySelector('#rvTrade'); if (tb) tb.onclick = function () { rvTransferTrade(r.sr, svoTrade(r.sr, r), function () { done++; next(); }); };
       var eb = ov.querySelector('#rvEdit'); if (eb) eb.onclick = function () { svoEditReport(r.sr, function (sr) { if (SVO.full && SVO.full[sr]) r.data = SVO.full[sr].data; show(q); }); };
+      var cvb = ov.querySelector('#rvConv'); if (cvb) cvb.onclick = function () { rvConvertPdf(r, function () { done++; next(); }); };
       var body = ov.querySelector('#rvBody');
       try {
         if (q.k === 'svc') {
