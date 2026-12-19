@@ -3726,7 +3726,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.15';
+  var DM_VER = 'v5.16';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5065,6 +5065,12 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var sr = all.match(/SR No\.\/WO No\.:\s*(\d{3,9})/i); d.srNo = sr ? sr[1] : '';
     d.techs = []; var tre = /Technician ID No\.:\s*([A-Za-z0-9\-]{3,})/g, tm; while ((tm = tre.exec(all))) d.techs.push(tm[1]);
     var rb = all.match(/Service Call Reported By:[ \t]*([^\n]*?)[ \t]*Phone No\.:[ \t]*([^\n]*)/); if (rb) { d.rby = rb[1].trim(); d.phone = rb[2].trim(); }
+    // header details from the PDF (so the converted report keeps them)
+    var fac = all.match(/Facility Name\s*:?\s*(.*?)\s*(?:Equipment|Facility Zone|Reported|Category|$)/i); if (fac && fac[1].trim()) d.facility = fac[1].trim().slice(0, 60);
+    var loc = all.match(/Equipment No\.?\s*\/?\s*Loc\.?\s*:?\s*(.*?)\s*(?:Facility Zone|Reported|Category|$)/i); if (loc && loc[1].trim()) d.loc = loc[1].trim().slice(0, 90);
+    var zn = all.match(/Facility Zone\s*:?\s*(.*?)\s*(?:Reported|Category|Priority|Equipment|$)/i); if (zn && zn[1].trim()) d.zone = zn[1].trim().slice(0, 40);
+    var rdt = all.match(/Reported Date\s*:?\s*(.*?)\s*(?:Reported Time|Category|Priority|$)/i); if (rdt && rdt[1].trim()) d.rdate = rdt[1].trim().slice(0, 30);
+    var rtm = all.match(/Reported Time\s*:?\s*(.*?)\s*(?:Category|Priority|Service Call|$)/i); if (rtm && rtm[1].trim()) d.rtime = rtm[1].trim().slice(0, 20);
     var tick = function (labels) {   // the label just left of a tick at the same height
       var L = it.filter(function (i) { return labels.indexOf(i.s) >= 0; }), out = '';
       it.filter(function (i) { return /^[\u2714\u2713]$/.test(i.s); }).forEach(function (t) { if (out) return; var b = L.filter(function (l) { return l.x < t.x && Math.abs(l.y - t.y) < 8; }).sort(function (a, b) { return b.x - a.x; })[0]; if (b) out = b.s; });
@@ -5143,6 +5149,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise, P = await pdfRepParse(doc, window.pdfjsLib.OPS), x = P.data, d = {};
     if ((x.lines || []).length) d.lines = x.lines; if ((x.mats || []).length) d.mats = x.mats; if ((x.techs || []).length) d.techs = x.techs.slice(0, 2);
     if (x.from) d.from = x.from; if (x.to) d.to = x.to; if (SVC_CATS.indexOf(x.cat) >= 0) d.cat = x.cat; if (SVC_PRI.indexOf(x.pri) >= 0) d.pri = x.pri; if (x.rby) d.rby = x.rby; if (x.phone) d.phone = x.phone;
+    ['facility', 'loc', 'zone', 'rdate', 'rtime'].forEach(function (k) { if (x[k]) d[k] = x[k]; });   // header details from the PDF
     var ph = { before: null, after: null, extra: [] };
     for (var i = 0; i < P.pics.length && i < 2 + SVC_MAXEXTRA; i++) {
       say('Copying photo ' + (i + 1) + ' of ' + Math.min(P.pics.length, 2 + SVC_MAXEXTRA) + '…');
@@ -5165,7 +5172,6 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       var tc = await page.getTextContent();
       var items = tc.items.filter(function (i) { return i.str && i.str.trim(); }).map(function (i) { return { s: i.str.trim(), x: i.transform[4], base: pageH - i.transform[5], w: i.width || 0 }; });
       var all = items.slice().sort(function (a, b) { return a.base - b.base || a.x - b.x; }).map(function (i) { return i.s; }).join(' ');
-      var nm = all.match(/Confirmed by Customer:?\s*Name:\s*(.*?)\s*(?:Designation:\s*([^]*?))?\s*(?:Signature|If you have|For Imdaad|$)/i); if (nm) { out.custName = (nm[1] || '').trim().slice(0, 60); out.custDesig = (nm[2] || '').trim().slice(0, 40); }
       var sigs = items.filter(function (i) { return /signature/i.test(i.s); }).sort(function (a, b) { return a.base - b.base; });
       if (sigs.length) {
         var topBase = sigs[0].base, pair = sigs.filter(function (i) { return i.base < topBase + 6; }).sort(function (a, b) { return a.x - b.x; });   // the first (official) row of signatures
@@ -5175,6 +5181,15 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         var y0 = aboveBase > 0 ? aboveBase + 2 : topBase - 26;   // just below the Name line, so tall signature upstrokes are not clipped
         var y1 = belowBase < pageH ? belowBase - 2 : topBase + 44;
         var mid = pageW / 2;
+        // customer name / designation: the "Name" line in the right column, just above the signature row (read by position, not regex)
+        var nmlab = items.filter(function (i) { return i.x >= mid - 10 && i.base < topBase - 2 && i.base > topBase - 70 && /^name\b/i.test(i.s); }).sort(function (a, b) { return b.base - a.base; })[0];
+        if (nmlab) {
+          var dsg = items.filter(function (i) { return i.x > nmlab.x && Math.abs(i.base - nmlab.base) < 5 && /^design/i.test(i.s); })[0];
+          var rEnd = dsg ? dsg.x - 2 : pageW;
+          var nmv = items.filter(function (i) { return Math.abs(i.base - nmlab.base) < 5 && i.x > nmlab.x + nmlab.w - 2 && i.x < rEnd && !/^name\b/i.test(i.s); }).sort(function (a, b) { return a.x - b.x; }).map(function (i) { return i.s; }).join(' ').replace(/^[:\s]+/, '').trim();
+          if (nmv) out.custName = nmv.slice(0, 60);
+          if (dsg) { var dv = items.filter(function (i) { return Math.abs(i.base - nmlab.base) < 5 && i.x > dsg.x + dsg.w - 2 && !/^design/i.test(i.s); }).sort(function (a, b) { return a.x - b.x; }).map(function (i) { return i.s; }).join(' ').replace(/^[:\s]+/, '').trim(); if (dv) out.custDesig = dv.slice(0, 40); }
+        }
         var up = async function (x0, x1) {
           if (x1 - x0 < 30 || y1 - y0 < 12) return null;
           var tmp = document.createElement('canvas'); tmp.width = Math.round((x1 - x0) * S); tmp.height = Math.round((y1 - y0) * S);
@@ -5196,6 +5211,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       setMsg('rvSt3', 'Reading the PDF…');
       var blob; try { blob = await rvPdfB64Blob(ext.path); } catch (e0) { blob = await rvPdfBlob(ext.path); await rvPdfCheck(blob); }
       var pre = await rvPdfDraft(blob, sr, function (t) { setMsg('rvSt3', t); });
+      pre.data = pre.data || {};
+      var tk = rvTrk(sr); if (tk) { if (!pre.data.wo && tk.wo) pre.data.wo = tk.wo; if (!pre.data.zone && tk.fz) pre.data.zone = tk.fz; if (!pre.data.loc && tk.locd) pre.data.loc = String(tk.locd).replace(/_/g, ' · '); }   // fill missing header bits from the tracker
       var sig = await rvPdfSigs(blob, sr, function (t) { setMsg('rvSt3', t); });
       var cust = { name: sig.custName || '', designation: sig.custDesig || '', sig: sig.cust || null, method: 'onsite' };
       setMsg('rvSt3', 'Creating the editable report…');
