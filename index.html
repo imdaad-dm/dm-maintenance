@@ -3289,7 +3289,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   var SVO = { rows: null, ext: [], cnt: null, f: { st: '', own: '', mx: null, q: '', rv: '', type: '', trade: '', rvday: '' }, sel: {}, el: null };
   function svoDayDxb(ts) { if (!ts) return ''; var d = new Date(ts); if (isNaN(d)) return ''; return new Date(d.getTime() + 4 * 3600000).toISOString().slice(0, 10); }  // Dubai (UTC+4) calendar day of a timestamp
   function svoRvOk(r) { return r.status === 'signed' && (r.rv_status === 'approved' || r.rv_status === undefined); }   // undefined: update 46 not run yet
-  var SVC_LIBS = window.DM_LOCAL_LIBS ? { h2c: 'lib-html2canvas.js', pdf: 'lib-jspdf.js', zip: 'lib-jszip.js', xl: 'lib-exceljs.js', tpl: 'svc-tpl.js', pdfjs: '' }
+  var SVC_LIBS = window.DM_LOCAL_LIBS ? { h2c: 'lib-html2canvas.js', pdf: 'lib-jspdf.js', zip: 'lib-jszip.js', xl: 'lib-exceljs.js', tpl: 'svc-tpl.js', pdfjs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js' }
     : { h2c: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', pdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', zip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', xl: 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js', tpl: 'svc-tpl.js', pdfjs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js' };
   function svcLib(k, ok) { if (ok()) return Promise.resolve(); return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = SVC_LIBS[k]; s.onload = function () { ok() ? res() : rej(new Error('Library ' + k + ' did not load')); }; s.onerror = function () { rej(new Error('Could not load ' + SVC_LIBS[k])); }; document.head.appendChild(s); }); }
   function svcDubaiDay(t) { return new Date((t ? Date.parse(t) : Date.now()) + 4 * 3600e3).toISOString().slice(0, 10); }
@@ -3726,7 +3726,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.13';
+  var DM_VER = 'v5.14';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -4899,6 +4899,17 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   async function rvRpcAll(fn, args) { var out = []; for (var f = 0; ; f += 1000) { var r = await sb.rpc(fn, args || {}).range(f, f + 999); if (r.error) throw r.error; out = out.concat(r.data || []); if ((r.data || []).length < 1000) break; } return out; }
   // email PDF: a signed link (plain download, like the photos); if that fails, the signed-in download
   async function rvPdfUrl(path) { var u = await photoUrls([path]); return u[path] || ''; }
+  // read the PDF as base64 JSON through the signed link (simple GET, no headers -> no CORS preflight; JSON -> office security software doesn't block it as a PDF). For Edit / convert.
+  async function rvPdfB64Blob(path) {
+    var u = await rvPdfUrl(path); if (!u) throw new Error('no link');
+    var u2 = u.replace(/([?&])a=get(?=&|$)/, '$1a=getb64');
+    var r = await fetch(u2, { cache: 'no-store' });
+    var ct = (r.headers.get('content-type') || '');
+    if (!r.ok || ct.indexOf('json') < 0) { var t = ''; try { t = await r.text(); } catch (e) { } throw new Error('getb64 ' + r.status + (ct ? ' ' + ct : '')); }
+    var j = await r.json(); if (!j.b64) throw new Error(j.error || 'no data');
+    var bin = atob(j.b64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: 'application/pdf' });
+  }
   async function rvPdfBlob(path) {
     var why = '';
     for (var k = 0; k < 2; k++) {
@@ -5099,7 +5110,6 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     if (t.indexOf('%PDF-') < 0) throw new Error('The file that arrived is not a PDF (' + (blob.type || 'unknown type') + ', ' + blob.size + ' bytes). The company network or security software probably changed or blocked it. Open it on another network, or ask IT to allow evxjxosysatoyqrlmwdt.supabase.co.');
   }
   async function rvPdfRender(blob, box) {
-    if (window.DM_LOCAL_LIBS) throw new Error('no pdf reader');
     if (!window.pdfjsLib) await svcLib('pdfjs', function () { return !!window.pdfjsLib; });
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     var doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise, wrap = document.createElement('div');
@@ -5127,7 +5137,6 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     return await new Promise(function (res, rej) { c.toBlob(function (b) { b ? res(b) : rej(new Error('photo')); }, 'image/jpeg', 0.85); });
   }
   async function rvPdfDraft(blob, sr, say) {
-    if (window.DM_LOCAL_LIBS) throw new Error('no pdf reader');
     say('Reading the PDF…');
     if (!window.pdfjsLib) await svcLib('pdfjs', function () { return !!window.pdfjsLib; });
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -5146,7 +5155,6 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   // crop the two official signatures (Completed by team + Confirmed by customer) from the PDF page image, keep them for the converted report
   async function rvPdfSigs(blob, sr, say) {
     var out = { sup: null, cust: null, custName: '', custDesig: '' };
-    if (window.DM_LOCAL_LIBS) return out;
     if (!window.pdfjsLib) await svcLib('pdfjs', function () { return !!window.pdfjsLib; });
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     var doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
@@ -5181,7 +5189,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var sr = ext.sr;
     try {
       setMsg('rvSt3', 'Reading the PDF…');
-      var blob = await rvPdfBlob(ext.path); await rvPdfCheck(blob);
+      var blob; try { blob = await rvPdfB64Blob(ext.path); } catch (e0) { blob = await rvPdfBlob(ext.path); await rvPdfCheck(blob); }
       var pre = await rvPdfDraft(blob, sr, function (t) { setMsg('rvSt3', t); });
       var sig = await rvPdfSigs(blob, sr, function (t) { setMsg('rvSt3', t); });
       var cust = { name: sig.custName || '', designation: sig.custDesig || '', sig: sig.cust || null, method: 'onsite' };
@@ -5196,7 +5204,6 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   // the SR number: file name first, otherwise the text of the PDF
   function rvSrFromName(n) { n = String(n || '').replace(/\.pdf$/i, ''); var m = n.match(/S\.?R\.?[\s_\-#:.]*(?:No\.?[\s_\-#:.]*)?(\d{3,9})(?![0-9])/i); if (m) return m[1]; var all = n.match(/\d+/g) || []; all = all.filter(function (x) { return x.length >= 3 && x.length <= 9; }); return (n.match(/\d+/g) || []).length === 1 && all.length === 1 ? all[0] : ''; }
   async function rvSrFromText(file) {
-    if (window.DM_LOCAL_LIBS) return '';
     try {
       if (!window.pdfjsLib) await svcLib('pdfjs', function () { return !!window.pdfjsLib; });
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
