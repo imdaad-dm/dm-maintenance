@@ -3662,7 +3662,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       '<table class="svp"><tr><td colspan="4"><b>Job Description</b></td></tr><tr class="svp-hd"><td style="width:7%">Sr. No.</td><td>Description of Service</td><td style="width:14%">Completed</td><td style="width:14%">Pending</td></tr>' +
       lines.map(function (x, i) { return '<tr><td class="svp-ct">' + (i + 1) + '</td><td><span class="svp-v">' + (x ? esc(x.d) : '') + '</span></td><td class="svp-ct">' + (x && x.d ? tick : '') + '</td><td></td></tr>'; }).join('') + '</table>' +
       '<table class="svp"><tr><td colspan="3"><b>Material Used during the Service</b></td></tr><tr class="svp-hd"><td style="width:7%">Sr. No.</td><td>Material Description</td><td style="width:28%">Quantity</td></tr>' +
-      Array.apply(null, Array(mrows)).map(function (_, i) { var m = mats[i]; return '<tr><td class="svp-ct">' + (i + 1) + '</td><td><span class="svp-v">' + (m ? esc(m.d) : '') + '</span></td><td class="svp-ct"><span class="svp-v">' + (m ? esc(m.q) + (m.u ? ' ' + esc(m.u) : '') : '') + '</span></td></tr>'; }).join('') + '</table>' +
+      Array.apply(null, Array(mrows)).map(function (_, i) { var m = mats[i]; return '<tr><td class="svp-ct">' + (i + 1) + '</td><td><span class="svp-v">' + (m ? esc(m.d) + (m.line ? ' <span style="color:#555;font-size:.9em">- ' + esc(m.line) + '</span>' : '') : '') + '</span></td><td class="svp-ct"><span class="svp-v">' + (m ? esc(m.q) + (m.u ? ' ' + esc(m.u) : '') : '') + '</span></td></tr>'; }).join('') + '</table>' +
       '<table class="svp"><tr><td style="width:50%">Technician ID No.: <span class="svp-v">' + esc(tk[0] || '') + '</span></td><td>Technician ID No.: <span class="svp-v">' + esc(tk[1] || '') + '</span></td></tr>' +
       '<tr class="svp-hd"><td>Before Picture</td><td>After Picture</td></tr><tr><td class="svp-pic">' + img(p.before, 230) + '</td><td class="svp-pic">' + img(p.after, 230) + '</td></tr></table>' +
       '<table class="svp"><tr><td colspan="5"><b>Customer Feedback</b><br>ملاحظات العميل</td></tr><tr class="svp-hd"><td style="width:20%"></td><td>Extremely Satisfied &nbsp; راضٍ جداً</td><td>Good &nbsp; جيد</td><td>Satisfied &nbsp; راضٍ</td><td>Poor &nbsp; سيء</td></tr>' +
@@ -3710,7 +3710,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.03';
+  var DM_VER = 'v5.04';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -3753,8 +3753,9 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     set('A11', 'Service Call Reported By: ' + (d.rby || '')); set('I11', 'Phone No.: ' + (d.phone || ''));
     set('F12', svcDay(d.from)); set('L12', svcDay(d.to)); set('D13', 'Time (from): ' + svcTime12(d.from)); set('K13', 'Time (to): ' + svcTime12(d.to));
     (d.lines || []).slice(0, 3).forEach(function (x, i) { set('A' + (16 + i), i + 1); set('B' + (16 + i), x.d || ''); blue('B' + (16 + i)); if (x.d) set('K' + (16 + i), '✔'); });
-    var M = d.mats || []; M.slice(0, 4).forEach(function (m, i) { set('A' + (21 + i), i + 1); set('B' + (21 + i), m.d); set('K' + (21 + i), m.u ? m.q + ' ' + m.u : m.q); blue('B' + (21 + i)); });
-    if (M.length > 4) { set('B24', M.slice(3).map(function (m) { return m.d + ' (' + m.q + (m.u ? ' ' + m.u : '') + ')'; }).join('; ')); set('K24', ''); }
+    var mdc = function (m) { return m.d + (m.line ? ' - ' + m.line : ''); };
+    var M = d.mats || []; M.slice(0, 4).forEach(function (m, i) { set('A' + (21 + i), i + 1); set('B' + (21 + i), mdc(m)); set('K' + (21 + i), m.u ? m.q + ' ' + m.u : m.q); blue('B' + (21 + i)); });
+    if (M.length > 4) { set('B24', M.slice(3).map(function (m) { return mdc(m) + ' (' + m.q + (m.u ? ' ' + m.u : '') + ')'; }).join('; ')); set('K24', ''); }
     set('C25', (d.techs || [])[0] || ''); set('H25', 'Technician ID No.: ' + ((d.techs || [])[1] || ''));
     var fb = { 'Extremely Satisfied': 'D', Good: 'H', Satisfied: 'K', Poor: 'N' }; if (fb[c.quality]) set(fb[c.quality] + '30', '✔'); if (fb[c.response]) set(fb[c.response] + '31', '✔');
     set('A32', 'Customer Comments:   تعليقات العميل:   ' + (c.comments || ''));
