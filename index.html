@@ -3726,7 +3726,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.16';
+  var DM_VER = 'v5.17';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5161,7 +5161,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   // crop the two official signatures (Completed by team + Confirmed by customer) from the PDF page image, keep them for the converted report
   async function rvPdfSigs(blob, sr, say) {
-    var out = { sup: null, cust: null, custName: '', custDesig: '' };
+    var out = { sup: null, cust: null, custName: '', custDesig: '', teamName: '' };
     if (!window.pdfjsLib) await svcLib('pdfjs', function () { return !!window.pdfjsLib; });
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     var doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
@@ -5181,15 +5181,20 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         var y0 = aboveBase > 0 ? aboveBase + 2 : topBase - 26;   // just below the Name line, so tall signature upstrokes are not clipped
         var y1 = belowBase < pageH ? belowBase - 2 : Math.min(pageH - 4, topBase + 120);   // no text line below (signature cell at page bottom): search well down so a tall signature is not cut
         var mid = pageW / 2;
-        // customer name / designation: the "Name" line in the right column, just above the signature row (read by position, not regex)
-        var nmlab = items.filter(function (i) { return i.x >= mid - 10 && i.base < topBase - 2 && i.base > topBase - 70 && /^name\b/i.test(i.s); }).sort(function (a, b) { return b.base - a.base; })[0];
-        if (nmlab) {
-          var dsg = items.filter(function (i) { return i.x > nmlab.x && Math.abs(i.base - nmlab.base) < 5 && /^design/i.test(i.s); })[0];
-          var rEnd = dsg ? dsg.x - 2 : pageW;
-          var nmv = items.filter(function (i) { return Math.abs(i.base - nmlab.base) < 5 && i.x > nmlab.x + nmlab.w - 2 && i.x < rEnd && !/^name\b/i.test(i.s); }).sort(function (a, b) { return a.x - b.x; }).map(function (i) { return i.s; }).join(' ').replace(/^[:\s]+/, '').trim();
-          if (nmv) out.custName = nmv.slice(0, 60);
-          if (dsg) { var dv = items.filter(function (i) { return Math.abs(i.base - nmlab.base) < 5 && i.x > dsg.x + dsg.w - 2 && !/^design/i.test(i.s); }).sort(function (a, b) { return a.x - b.x; }).map(function (i) { return i.s; }).join(' ').replace(/^[:\s]+/, '').trim(); if (dv) out.custDesig = dv.slice(0, 40); }
-        }
+        // read a "Name:" (and optional "Designation:") value by position within an x-column, from the line just above the signature row
+        var nameAt = function (lo, hi) {
+          var lab = items.filter(function (i) { return i.x >= lo && i.x < hi && i.base < topBase - 2 && i.base > topBase - 70 && /^name\b/i.test(i.s); }).sort(function (a, b) { return b.base - a.base; })[0];
+          if (!lab) return null;
+          var dsg = items.filter(function (i) { return i.x > lab.x && i.x < hi && Math.abs(i.base - lab.base) < 5 && /^design/i.test(i.s); })[0];
+          var rEnd = dsg ? dsg.x - 2 : hi;
+          var inLabel = lab.s.replace(/^name\s*:?\s*/i, '').replace(/\bdesignation\b.*$/i, '').trim();   // value packed into the same span, e.g. "Name: Shahul"
+          var sep = items.filter(function (i) { return i !== lab && Math.abs(i.base - lab.base) < 5 && i.x > lab.x + lab.w - 2 && i.x < rEnd && !/^name\b/i.test(i.s); }).sort(function (a, b) { return a.x - b.x; }).map(function (i) { return i.s; }).join(' ').replace(/^[:\s]+/, '').trim();
+          var val = (inLabel + ' ' + sep).replace(/\s+/g, ' ').trim();
+          var desig = dsg ? items.filter(function (i) { return Math.abs(i.base - lab.base) < 5 && i.x > dsg.x + dsg.w - 2 && i.x < hi && !/^design/i.test(i.s); }).sort(function (a, b) { return a.x - b.x; }).map(function (i) { return i.s; }).join(' ').replace(/^[:\s]+/, '').trim() : '';
+          return { name: val, desig: desig };
+        };
+        var tN = nameAt(0, mid); if (tN && tN.name) out.teamName = tN.name.slice(0, 60);   // Completed By Team (left column)
+        var cN = nameAt(mid - 10, pageW); if (cN) { if (cN.name) out.custName = cN.name.slice(0, 60); if (cN.desig) out.custDesig = cN.desig.slice(0, 40); }   // Confirmed by Customer (right column)
         var ctx = cv.getContext('2d');
         // find the actual signature ink inside a cell: mask out every printed glyph, then take the bounding box of the remaining dark pixels (ignoring table borders). Works whether the ink sits beside the label or fills the cell below it.
         var inkBox = function (cx0, cx1, cy0, cy1) {
@@ -5241,6 +5246,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       pre.data = pre.data || {};
       var tk = rvTrk(sr); if (tk) { if (!pre.data.wo && tk.wo) pre.data.wo = tk.wo; if (!pre.data.zone && tk.fz) pre.data.zone = tk.fz; if (!pre.data.loc && tk.locd) pre.data.loc = String(tk.locd).replace(/_/g, ' · '); }   // fill missing header bits from the tracker
       var sig = await rvPdfSigs(blob, sr, function (t) { setMsg('rvSt3', t); });
+      if (sig.teamName) pre.data.team = sig.teamName;   // keep the team member's typed name next to the team signature
       var cust = { name: sig.custName || '', designation: sig.custDesig || '', sig: sig.cust || null, method: 'onsite' };
       setMsg('rvSt3', 'Creating the editable report…');
       var r = await sb.rpc('svc_from_pdf', { p_sr: sr, p_data: pre.data || {}, p_photos: pre.photos || {}, p_sup_sig: sig.sup || null, p_cust: cust });
@@ -7776,7 +7782,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       return '<tr><td><b>' + esc(o.id) + '</b><div class="muted">' + esc(tl(o.tr)) + ' · ' + esc(zl(o.fz)) + '</div></td><td>' + esc(o.area || '') + '</td><td class="wrapc">' + esc(shorten(o.loc2, 70)) + '</td><td class="wrapc">' + esc(o.sum) + '</td><td>' + esc(rmSup(o)) + '</td><td class="n">' + fmt(o.age) + '</td><td>' + rmStageSel(o) + '</td><td class="rmqc">' + quote + '</td><td class="rmqc">' + dec + '</td><td class="rmqc">' + po + '</td><td>' + note + '</td><td>' + upd + '</td></tr>';
     }).join('');
     var qsups = uniq(subs.map(rmSup)).sort(); if (RMV.qsup && qsups.indexOf(RMV.qsup) < 0) RMV.qsup = '';
-    var tools = '<div class="filters" style="padding:10px 0"><div class="f"><label for="rmQsup">Supervisor</label><select id="rmQsup">' + opt('', 'All supervisors', RMV.qsup || '') + qsups.map(function (x) { return opt(x, x, RMV.qsup || ''); }).join('') + '</select></div><div class="f grow"><label for="rmQq">Search</label><input type="search" id="rmQq" value="' + esc(RMV.qq || '') + '" placeholder="SR, location, ref, PO, contractor"></div><span class="factive">' + fmt(list.length) + ' works' + (RMV.qs ? ' · ' + esc(RM_QSL[RMV.qs]) : '') + '</span>' + (CAN_SAVE() ? '<button class="btn" id="rmQcsv">Download (CSV)</button>' : '') + '</div>';
+    var tools = '<div class="filters" style="padding:10px 0"><div class="f"><label for="rmQsup">Supervisor</label><select id="rmQsup">' + opt('', 'All supervisors', RMV.qsup || '') + qsups.map(function (x) { return opt(x, x, RMV.qsup || ''); }).join('') + '</select></div><div class="f grow"><label for="rmQq">Search</label><input type="search" id="rmQq" value="' + esc(RMV.qq || '') + '" placeholder="SR, location, ref, PO, contractor"></div><span class="factive">' + fmt(list.length) + ' works' + (RMV.qs ? ' · ' + esc(RM_QSL[RMV.qs]) : '') + '</span>' + (CAN_SAVE() ? '<button class="btn" id="rmQcsv">Download (CSV)</button>' : '') + (RM_ADMIN() && RM_W ? ' <button class="btn primary" id="rmQimp">⬆ Import quotation tracker</button><input type="file" id="rmQimpF" accept=".xlsx,.xls" hidden>' : '') + '</div>';
     var due = subs.filter(function (o) { return rmStage(o) === 'nq'; });
     var g = groupBy(due, function (o) { return (o.area || 'No area') + '|' + o.loc2; });
     var gk = Object.keys(g).sort(function (a, b) { return g[b].length - g[a].length || (a < b ? -1 : 1); });
@@ -7787,6 +7793,116 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     return '<div class="notice" style="margin-top:6px"><b>Contractor works</b> are done by subcontractors. Follow each one through: <b>quotation submitted to the DM engineer</b> → DM decision (<b>awaiting approval</b>, <b>under review</b>, <b>rejected</b> or <b>approved</b>) → <b>PO sent to the contractor</b>. Click a stage to list its works; change the stage in the table. Works flagged only by the tracker remark (sub-contractor / quotation) start at "Quotation not submitted".</div>' +
       flow + tools + '<div class="tw"><table class="t rmt"><thead><tr><th>SR</th><th>Area</th><th>Location</th><th>Summary</th><th>Supervisor</th><th class="n">Days</th><th>Stage</th><th>Our quotation</th><th>DM decision</th><th>PO to contractor</th><th>Note</th><th>Updated</th></tr></thead><tbody>' + (body || '<tr><td colspan="12" class="muted">No works at this stage.</td></tr>') + '</tbody></table></div>' +
       section('Q1', 'Quotations to submit, by location', 'الأعمال المطلوب تقديم عرض سعر لها حسب الموقع', fmt(due.length) + ' works at ' + fmt(gk.length) + ' locations have no quotation submitted to the DM engineer yet.', byLoc);
+  }
+
+  /* -- import the DM CM Quotation Tracker (Excel) into the contractor-works quotations -- */
+  function rmImpCell(row, j) { if (j < 0) return ''; var v = row[j]; return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); }
+  function rmImpDate(row, j) {
+    if (j < 0) return ''; var v = row[j]; if (v == null || v === '') return '';
+    var dt = v instanceof Date ? v : (typeof v === 'number' ? new Date(Math.round((v - 25569) * 86400000)) : null);
+    if (!dt) { var s = String(v).trim(); var m = s.match(/^(\d{1,2})[-\/ ]([A-Za-z]{3,})[-\/ ](\d{4})$/); if (m) { var M = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }[m[2].slice(0, 3).toLowerCase()]; if (M) { var p = function (n) { return (n < 10 ? '0' : '') + n; }; return m[3] + '-' + p(M) + '-' + p(+m[1]); } } return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : ''; }
+    if (isNaN(dt)) return ''; var y = dt.getUTCFullYear(), mo = dt.getUTCMonth() + 1, da = dt.getUTCDate(), p2 = function (n) { return (n < 10 ? '0' : '') + n; }; return y + '-' + p2(mo) + '-' + p2(da);
+  }
+  function rmImpAmt(row, j) { if (j < 0) return ''; var v = row[j]; if (v == null || v === '') return ''; if (typeof v === 'number') return String(Math.round(v * 100) / 100); var n = parseFloat(String(v).replace(/[^0-9.\-]/g, '')); return isNaN(n) ? '' : String(Math.round(n * 100) / 100); }
+  // Excel quote status -> portal stage. null = skip (do not update). Agreed mapping.
+  function rmImpStage(s) {
+    s = String(s || '').toLowerCase();
+    if (!s) return null;
+    if (s.indexOf('duplicate') >= 0) return null;
+    if (s.indexOf('cancel') >= 0) return 'rej';
+    if (s.indexOf('hold') >= 0) return 'review';
+    if (s.indexOf('approved') >= 0) return 'appr';      // Quotation Approved / Email Approved
+    if (s.indexOf('waiting') >= 0 || s.indexOf('await') >= 0) return 'await';
+    return null;                                         // unknown status -> skip
+  }
+  function rmImpParse(wb) {
+    var ws = wb.Sheets[wb.SheetNames[0]];
+    var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false });
+    var hr = -1;
+    for (var i = 0; i < Math.min(rows.length, 20); i++) {
+      var r = (rows[i] || []).map(function (c) { return String(c == null ? '' : c).toLowerCase(); });
+      if (r.some(function (c) { return c.indexOf('sr no') >= 0; }) && r.some(function (c) { return c.indexOf('status') >= 0; })) { hr = i; break; }
+    }
+    if (hr < 0) throw new Error('تعذّر إيجاد صف العناوين (SR No / Quote Status) في الملف.');
+    var hdr = rows[hr];
+    var col = function () { var ns = [].slice.call(arguments); for (var j = 0; j < hdr.length; j++) { var h = String(hdr[j] == null ? '' : hdr[j]).toLowerCase().trim(); for (var k = 0; k < ns.length; k++) if (h.indexOf(ns[k]) >= 0) return j; } return -1; };
+    var c = { sr: col('sr no'), ref: col('quotation ref', 'quote ref'), amt: col('quote amount'), d: col('quote submit', 'submit date'), st: col('quote status'), ad: col('quote approved da', 'approved date'), ap: col('quote approver'), ven: col('vendor'), rem: col('final quote remark', 'remark') };
+    if (c.sr < 0) throw new Error('لا يوجد عمود "SR No" في الملف.');
+    var out = {}, n = 0;
+    for (var i2 = hr + 1; i2 < rows.length; i2++) {
+      var row = rows[i2]; if (!row) continue;
+      var raw = row[c.sr]; if (raw == null || String(raw).trim() === '') continue;
+      var sr = String(typeof raw === 'number' ? Math.round(raw) : raw).trim(); if (!/^\d{3,9}$/.test(sr)) continue;
+      out[sr] = { st: rmImpCell(row, c.st), ref: rmImpCell(row, c.ref), amt: rmImpAmt(row, c.amt), d: rmImpDate(row, c.d), ad: rmImpDate(row, c.ad), ap: rmImpCell(row, c.ap), ven: rmImpCell(row, c.ven), rem: rmImpCell(row, c.rem) }; n++;
+    }
+    return out;
+  }
+  // build the list of changes: only SRs that are contractor works now AND present in the Excel with a mappable status
+  function rmImpPlan(imp) {
+    var today = new Date().toISOString().slice(0, 10);
+    var subs = RM_CM.filter(function (o) { return o.st === 'O' && rmState(o).st === 'sub'; });
+    var plan = [], noPerm = 0, skipStat = 0, notSub = 0, inExcel = {};
+    Object.keys(imp).forEach(function (sr) { inExcel[sr] = true; });
+    subs.forEach(function (o) {
+      var rec = imp[o.id]; if (!rec) { notSub++; return; }          // contractor work, but not in the Excel
+      var stage = rmImpStage(rec.st); if (!stage) { skipStat++; return; }   // duplicate / unknown status
+      if (!rmCan(o)) { noPerm++; return; }                          // civil/MEP edit right missing
+      var appr = (stage === 'appr' || stage === 'rej');
+      var q = { stage: stage, sub: true, sd: today, d: rec.d || '', ref: rec.ref || '', amt: rec.amt || '', dd: appr ? (rec.ad || '') : '', dm: appr ? (rec.ap || '') : '', po: '', pod: '', ctr: (rec.ven && !/^imdaad$/i.test(rec.ven)) ? rec.ven : '' };
+      plan.push({ o: o, stage: stage, q: q, note: rec.rem || '', rec: rec });
+    });
+    // SRs in the Excel that are not contractor works in the portal (for information only)
+    var excelNotSub = Object.keys(imp).filter(function (sr) { return !subs.some(function (o) { return o.id === sr; }); }).length;
+    return { plan: plan, noPerm: noPerm, skipStat: skipStat, notSub: notSub, excelNotSub: excelNotSub, nExcel: Object.keys(imp).length };
+  }
+  function rmImpClose() { var m = document.getElementById('rmImpOv'); if (m) m.remove(); }
+  function rmImpShow(p, fname) {
+    rmImpClose();
+    var ov = document.createElement('div'); ov.id = 'rmImpOv';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9700;display:flex;align-items:center;justify-content:center;padding:20px';
+    var rowsH = p.plan.slice(0, 60).map(function (x) {
+      return '<tr><td><b>' + esc(x.o.id) + '</b></td><td>' + esc(RM_QSL[x.stage]) + '</td><td>' + esc(x.q.amt || '—') + '</td><td>' + esc(x.q.ref || '—') + '</td><td class="wrapc">' + esc(x.q.ctr || '—') + '</td><td class="wrapc">' + esc(shorten(x.o.sum, 60)) + '</td></tr>';
+    }).join('');
+    var warn = p.noPerm ? '<div class="bad-t" style="margin-top:6px">' + fmt(p.noPerm) + ' عمل مقاول مطابق لن يُحدَّث لأن صلاحيتك (مدني/كهروميكانيك) لا تغطّيه.</div>' : '';
+    ov.innerHTML = '<div style="background:#fff;border-radius:12px;max-width:900px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)">' +
+      '<h3 style="margin:0 0 4px">استيراد عروض أسعار المقاولين من الإكسل</h3>' +
+      '<div class="muted" style="margin-bottom:10px">' + esc(fname) + ' · ' + fmt(p.nExcel) + ' طلب في الملف</div>' +
+      '<div class="kpis" style="display:flex;flex-wrap:wrap;gap:8px">' +
+      kpiTile('سيتم تحديثها', fmt(p.plan.length), 'أعمال مقاول') +
+      kpiTile('تُتجاهل', fmt(p.skipStat), 'مكرّرة / حالة بلا مرحلة') +
+      kpiTile('في الإكسل، ليست مقاول بالبوابة', fmt(p.excelNotSub), 'لن تُضاف') +
+      kpiTile('أعمال مقاول بلا صفّ بالإكسل', fmt(p.notSub), 'تبقى كما هي') +
+      '</div>' + warn +
+      '<div class="note" style="margin:10px 0">سيُستبدل بالكامل: المرحلة والمرجع والمبلغ (قبل الضريبة) وتاريخ التقديم وتاريخ/مهندس القرار والمقاول والملاحظة — فقط للأعمال المصنّفة مقاول حالياً. راجع العيّنة ثم اضغط «تطبيق».</div>' +
+      (p.plan.length ? '<div class="tw"><table class="t rmt"><thead><tr><th>SR</th><th>المرحلة</th><th>المبلغ</th><th>المرجع</th><th>المقاول</th><th>الوصف</th></tr></thead><tbody>' + rowsH + '</tbody></table></div>' + (p.plan.length > 60 ? '<div class="muted" style="margin-top:4px">تُعرض أول 60 فقط؛ سيُطبَّق على الكلّ.</div>' : '') : '<div class="bad-t">لا يوجد ما يُحدَّث.</div>') +
+      '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><button class="btn" id="rmImpCancel">إلغاء</button>' + (p.plan.length ? '<button class="btn primary" id="rmImpApply">تطبيق على ' + fmt(p.plan.length) + ' طلب</button>' : '') + '</div>' +
+      '<div class="status" id="rmImpSt" style="margin-top:8px"></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', function (e) { if (e.target === ov) rmImpClose(); });
+    var cb = document.getElementById('rmImpCancel'); if (cb) cb.onclick = rmImpClose;
+    var ab = document.getElementById('rmImpApply'); if (ab) ab.onclick = function () { rmImpApply(p.plan, ab); };
+  }
+  async function rmImpApply(plan, btn) {
+    btn.disabled = true; var st = document.getElementById('rmImpSt'); var done = 0;
+    for (var i = 0; i < plan.length; i++) {
+      var x = plan[i];
+      rmSave(x.o.id, { st: 'sub', q: x.q, note: x.note });
+      done++;
+      if (st && (done % 10 === 0 || done === plan.length)) { st.textContent = 'جارٍ الحفظ… ' + done + ' / ' + plan.length; await new Promise(function (r) { setTimeout(r, 0); }); }
+    }
+    if (st) st.textContent = 'تم إرسال ' + plan.length + ' تحديثاً. يُحفظ كلٌّ منها في الخلفية.';
+    toast('استيراد: ' + plan.length + ' طلب مقاول حُدِّث');
+    setTimeout(function () { rmImpClose(); rmRefresh(true); }, 900);
+  }
+  async function rmImport(file) {
+    try {
+      toast('قراءة ' + file.name + '…');
+      if (typeof XLSX === 'undefined') await loadScript(CDN.xlsx);
+      var wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });   // keep dates as Excel serials; rmImpDate converts them in UTC (no timezone drift)
+      var imp = rmImpParse(wb);
+      if (!Object.keys(imp).length) { toast('لا توجد طلبات لها SR في الملف'); return; }
+      rmImpShow(rmImpPlan(imp), file.name);
+    } catch (e) { toast('تعذّر الاستيراد: ' + (e.message || e)); }
   }
 
   /* -- people names for "updated by" -- */
@@ -7867,6 +7983,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     on('[data-emq]', 'click', function (e) { RMV.view = 'emg'; RMV_EMG.sr = e.getAttribute('data-emq'); render(); });
     rmFillPhotos();
     on('#rmQcsv', 'click', function () { rmCsv(true); });
+    on('#rmQimp', 'click', function () { var f = $('#rmQimpF'); if (f) f.click(); });
+    var rmImpF = $('#rmQimpF'); if (rmImpF) rmImpF.onchange = function () { var file = rmImpF.files && rmImpF.files[0]; if (file) rmImport(file); rmImpF.value = ''; };
     on('#rmSaveMap', 'click', function () {
       var m = {}; ['A', 'B', 'C', 'D', 'H'].forEach(function (z) { m[z] = $('#rmz' + z).value; });
       if (!RMDB) { RMCFG.civil = m; rmRefresh(true); return; }
