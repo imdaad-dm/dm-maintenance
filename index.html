@@ -5055,7 +5055,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   // ---------- v4.71: read an email PDF (Imdaad FM Service Report form) -> draft report data + photos
   async function pdfRepParse(doc, OPS) {
-    var p1 = await doc.getPage(1), tc = await p1.getTextContent(), it = tc.items.filter(function (i) { return i.str && i.str.trim(); }).map(function (i) { return { s: i.str.trim(), x: i.transform[4], y: i.transform[5], w: i.width }; });
+    var p1 = await doc.getPage(1), tc = await p1.getTextContent(), it = tc.items.filter(function (i) { return i.str && i.str.trim(); }).map(function (i) { return { s: i.str.trim().replace(/[\u00a0\u202f]/g, ' '), x: i.transform[4], y: i.transform[5], w: i.width }; });
     var rows = []; it.sort(function (a, b) { return b.y - a.y || a.x - b.x; }).forEach(function (i) { var r = rows.filter(function (r) { return Math.abs(r.y - i.y) < 3.5; })[0]; if (!r) rows.push(r = { y: i.y, it: [] }); r.it.push(i); });
     rows.forEach(function (r) { r.it.sort(function (a, b) { return a.x - b.x; }); r.t = r.it.map(function (i) { return i.s; }).join(' '); });
     rows.sort(function (a, b) { return b.y - a.y; });
@@ -5170,7 +5170,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       var vp = page.getViewport({ scale: S }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
       await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
       var tc = await page.getTextContent();
-      var items = tc.items.filter(function (i) { return i.str && i.str.trim(); }).map(function (i) { return { s: i.str.trim(), x: i.transform[4], base: pageH - i.transform[5], w: i.width || 0, h: i.height || Math.abs(i.transform[3]) || 10 }; });
+      var items = tc.items.filter(function (i) { return i.str && i.str.trim(); }).map(function (i) { return { s: i.str.trim().replace(/[\u00a0\u202f]/g, ' '), x: i.transform[4], base: pageH - i.transform[5], w: i.width || 0, h: i.height || Math.abs(i.transform[3]) || 10 }; });
       var all = items.slice().sort(function (a, b) { return a.base - b.base || a.x - b.x; }).map(function (i) { return i.s; }).join(' ');
       var sigs = items.filter(function (i) { return /signature/i.test(i.s); }).sort(function (a, b) { return a.base - b.base; });
       if (sigs.length) {
@@ -5179,7 +5179,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         var aboveBase = 0, belowBase = pageH;
         items.forEach(function (i) { if (i.base < topBase - 5 && i.base > aboveBase) aboveBase = i.base; if (i.base > topBase + 8 && i.base < belowBase) belowBase = i.base; });
         var y0 = aboveBase > 0 ? aboveBase + 2 : topBase - 26;   // just below the Name line, so tall signature upstrokes are not clipped
-        var y1 = belowBase < pageH ? belowBase - 2 : topBase + 44;
+        var y1 = belowBase < pageH ? belowBase - 2 : Math.min(pageH - 4, topBase + 120);   // no text line below (signature cell at page bottom): search well down so a tall signature is not cut
         var mid = pageW / 2;
         // customer name / designation: the "Name" line in the right column, just above the signature row (read by position, not regex)
         var nmlab = items.filter(function (i) { return i.x >= mid - 10 && i.base < topBase - 2 && i.base > topBase - 70 && /^name\b/i.test(i.s); }).sort(function (a, b) { return b.base - a.base; })[0];
