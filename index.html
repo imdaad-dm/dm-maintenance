@@ -3070,16 +3070,14 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     } catch (e) { if (c && c.rows) return (SVC.cat = c.rows); throw e; }
   }
   function svcMatInfo(un, c) { return (un || c != null) ? '<span class="svc-minfo">' + (un ? '<i>Unit</i> ' + esc(un) : '') + (c != null && c !== '' ? (un ? ' · ' : '') + '<i>Unit cost</i> AED ' + (+c).toFixed(2) : '') + '</span>' : ''; }
+  // BOQ catalogue as a lookup by line code (for the dashboard By-area materials editor): { line: { descr, cost, unit } }
+  async function boqMap() { var rows = await svcCatalog(); var m = {}; (rows || []).forEach(function (x) { m[String(x.line)] = { descr: x.descr || '', cost: (x.cost == null || x.cost === '') ? null : +x.cost, unit: x.unit || '' }; }); return m; }
   function svcS3(F) {
-    var m = F.data.mats || (F.data.mats = []), man = F.matMode === 'man', area = F.matMode === 'area';
-    var units = '<option value="">unit</option>' + SV_UNITS.map(function (u) { return '<option>' + esc(u) + '</option>'; }).join('');
+    var m = F.data.mats || (F.data.mats = []), area = F.matMode === 'area';
     var wtypes = '<option value="">Choose work type…</option>' + Object.keys(SVC_SQM).map(function (k) { return '<option value="' + esc(k) + '">' + esc(k) + '</option>'; }).join('');
-    return '<section class="svc-card"><h4>Material used</h4><div class="svc-seg" role="tablist"><button type="button" role="tab" data-mmode="boq" aria-selected="' + (!man && !area) + '">🔍 From BOQ list</button><button type="button" role="tab" data-mmode="area" aria-selected="' + area + '">📐 By area (m²)</button><button type="button" role="tab" data-mmode="man" aria-selected="' + man + '">✍ Write manually</button></div>' +
+    return '<section class="svc-card"><h4>Material used</h4><div class="svc-seg" role="tablist"><button type="button" role="tab" data-mmode="boq" aria-selected="' + (!area) + '">🔍 From BOQ list</button><button type="button" role="tab" data-mmode="area" aria-selected="' + area + '">📐 By area (m²)</button></div>' +
       (area ? '<div class="svc-grid"><div class="svc-f"><label for="svcArT">Work type</label><select id="svcArT" class="svc-sel">' + wtypes + '</select></div>' + svcIn('svcArM', 'Area (m²)', F.areaDraft || '', { half: 1, type: 'number', mode: 'decimal' }) + '</div><button class="sv-b svc-pri" id="svcArAdd" style="width:100%;margin-top:10px;flex-direction:row">+ Add materials</button><div class="sv-hint">Adds that work type\'s materials × the area, each with its BOQ code. Do it again for another type (e.g. paint + ceramic) — all are combined.</div>'
-        : man ? '<div class="svc-grid">' + svcIn('svcMMn', 'Material description', F.matDraft || '', {}) + svcIn('svcMMq', 'Quantity', '1', { half: 1, type: 'number', mode: 'decimal' }) +
-          '<div class="svc-f half"><label for="svcMMu">Unit</label><select id="svcMMu" class="svc-sel">' + units + '</select></div></div><button class="sv-b svc-pri" id="svcMMAdd" style="width:100%;margin-top:10px;flex-direction:row">+ Add material</button><div class="sv-hint">Use this for materials that are not in the BOQ list.</div>'
-        : '<div class="svc-search">🔍 <input id="svcMQ" type="search" placeholder="Type to search the BOQ list (e.g. LED, valve, compressor)" autocomplete="off"></div><div id="svcMR" class="svc-res"><div class="sv-hint">Loading materials list…</div></div>' +
-          '<button class="sv-link" id="svcToMan">Not in the list? ✍ Write it manually</button>') + '</section>' +
+        : '<div class="svc-search">🔍 <input id="svcMQ" type="search" placeholder="Type to search the BOQ list (e.g. LED, valve, compressor)" autocomplete="off"></div><div id="svcMR" class="svc-res"><div class="sv-hint">Loading materials list…</div></div>') + '</section>' +
       '<section class="svc-card"><h4>Selected (' + m.length + (m.length >= SVC_MAXMAT ? ' – maximum' : '') + ')</h4>' + (m.length ? m.map(function (x, i) {
         return '<div class="svc-mrow"><span class="svc-n">' + (i + 1) + '</span><span class="svc-md">' + esc(x.d) + (x.line ? '<small> · BOQ line ' + x.line + '</small>' + svcMatInfo(x.u || '', x.c) : '<small> · <span class="svc-mtag">manual</span></small>') + '</span><span class="svc-qty"><button data-mm="' + i + '" aria-label="Less">−</button><input data-mq="' + i + '" type="number" inputmode="decimal" min="0" step="any" value="' + esc(x.q) + '" aria-label="Quantity"><button data-mp="' + i + '" aria-label="More">+</button>' + (x.u ? '<span class="svc-u">' + esc(x.u) + '</span>' : '') + '</span><button class="svc-x2" data-mx2="' + i + '" aria-label="Remove">✕</button></div>';
       }).join('') : '<p class="sv-hint">No material yet. If no material was used, leave this empty.</p>') + '</section>';
@@ -3417,9 +3415,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       // job description
       '<section class="svc-card"><h4>Description of service</h4>' + d.lines.slice(0, 3).map(function (x, i) { return '<div class="svc-grid" style="margin-bottom:6px"><input class="svc-inp" data-edl="' + i + '" value="' + esc(x.d || '') + '" placeholder="Describe the work done" style="flex:1">' + (d.lines.length > 1 ? '<button class="btn xs danger" data-edlx="' + i + '" aria-label="Remove">✕</button>' : '') + '</div>'; }).join('') + (d.lines.length < 3 ? '<button class="sv-link" id="svoEdAddLn">+ Add line</button>' : '') + '</section>' +
       // materials
-      '<section class="svc-card"><h4>Material used</h4><div class="svc-seg" role="tablist"><button type="button" data-edmm="boq" aria-selected="' + (mm === 'boq') + '">🔍 From BOQ list</button><button type="button" data-edmm="area" aria-selected="' + (mm === 'area') + '">📐 By area (m²)</button><button type="button" data-edmm="man" aria-selected="' + (mm === 'man') + '">✍ Manual</button></div>' +
+      '<section class="svc-card"><h4>Material used</h4><div class="svc-seg" role="tablist"><button type="button" data-edmm="boq" aria-selected="' + (mm !== 'area') + '">🔍 From BOQ list</button><button type="button" data-edmm="area" aria-selected="' + (mm === 'area') + '">📐 By area (m²)</button></div>' +
       (mm === 'area' ? '<div class="svc-grid"><div class="svc-f"><label for="svoEdArT">Work type</label><select id="svoEdArT" class="svc-sel">' + wtypes + '</select></div><div class="svc-f half"><label for="svoEdArM">Area (m²)</label><input id="svoEdArM" type="number" inputmode="decimal" class="svc-inp"></div></div><button class="sv-b svc-pri" id="svoEdArAdd" style="width:100%;margin-top:8px;flex-direction:row">+ Add materials</button>'
-        : mm === 'man' ? '<div class="svc-grid"><input id="svoEdMn" class="svc-inp" placeholder="Material description" style="flex:1"><input id="svoEdMq" type="number" inputmode="decimal" class="svc-inp" placeholder="Qty" style="max-width:90px"><select id="svoEdMu" class="svc-sel" style="max-width:110px">' + units + '</select></div><button class="sv-b svc-pri" id="svoEdMAdd" style="width:100%;margin-top:8px;flex-direction:row">+ Add material</button>'
         : '<div class="svc-search">🔍 <input id="svoEdQ" type="search" placeholder="Search the BOQ list (e.g. paint, LED, valve)" autocomplete="off"></div><div id="svoEdRes" class="svc-res"></div>') +
       '<div style="margin-top:10px"><b>Selected (' + d.mats.length + ')</b>' + (d.mats.length ? d.mats.map(function (x, i) { return '<div class="svc-mrow"><span class="svc-n">' + (i + 1) + '</span><span class="svc-md">' + esc(x.d) + (x.line ? '<small> · BOQ ' + esc(x.line) + '</small>' : '<small> · <span class="svc-mtag">manual</span></small>') + '</span><span class="svc-qty"><input data-edmq="' + i + '" type="number" inputmode="decimal" min="0" step="any" value="' + esc(x.q) + '" aria-label="Quantity">' + (x.u ? '<span class="svc-u">' + esc(x.u) + '</span>' : '') + '</span><button class="svc-x2" data-edmx="' + i + '" aria-label="Remove">✕</button></div>'; }).join('') : '<p class="sv-hint">No material.</p>') + '</div></section>' +
       // other fields
@@ -3756,7 +3753,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.20';
+  var DM_VER = 'v5.21';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5445,7 +5442,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     }
     next();
   }
-  window.DM_CLOUD = { srTradeCanSet: srTradeCanSet, srTradeGet: srTradeGet, srTradeSet: srTradeSet, loadSrTrade: loadSrTrade, srTradeReady: function () { return SRTR != null; }, rvOffice: rvOffice, rvSee: rvSee, rwOffice: rwOffice, officeReport: officeReport, engStatus: engStatus, svsOf: svsOf, firstPhotos: firstPhotos, ppmOffice: ppmOffice, sfOffice: sfOffice, sfCan: sfCan, apOffice: apOffice, svcOffice: svcOffice, reportsAdd: reportsAdd, reportsRemove: reportsRemove, reportsReload: reportsReload, syncKeyNew: syncKeyNew, syncKeyRevoke: syncKeyRevoke, syncScript: syncScript, syncCmd: syncCmd, emgList: emgList, emgFlag: emgFlag, emgClear: emgClear, emgPushStatus: emgPushStatus, emgSaveCfg: emgSaveCfg, purgePhotos: purgePhotos, rmActivity: rmActivity, materials: materials, matDecide: matDecide, photoUrls: photoUrls, loadUtil: loadUtil, utilSave: utilSave, utilDropMonth: utilDropMonth, utilZoneSet: utilZoneSet, photoCounts: photoCounts, photoCount: photoCount, loadFlags: loadFlags, flagOf: flagOf, flagLabel: flagLabel, flagPill: flagPill, flagCanSet: flagCanSet, flagFormHTML: flagFormHTML, flagFormBind: flagFormBind, FLAGS: FLAGS, srPhotos: srPhotos, photoStrip: photoStrip, gallery: gallery, mxAllowed: mxAllowed, mxKeyNew: mxKeyNew, mxStatus: mxStatus, mxScript: mxScript, rmDb: rmDb, rmNames: rmNames, uid: uid, roleLabel: roleLabel, dataHTML: dataHTML, logHTML: logHTML, adminPanels: adminPanels, afterRender: afterRender, afterShell: afterShell, save: save, sqmLoad: sqmLoad, sqmSave: sqmSave };
+  window.DM_CLOUD = { srTradeCanSet: srTradeCanSet, srTradeGet: srTradeGet, srTradeSet: srTradeSet, loadSrTrade: loadSrTrade, srTradeReady: function () { return SRTR != null; }, rvOffice: rvOffice, rvSee: rvSee, rwOffice: rwOffice, officeReport: officeReport, engStatus: engStatus, svsOf: svsOf, firstPhotos: firstPhotos, ppmOffice: ppmOffice, sfOffice: sfOffice, sfCan: sfCan, apOffice: apOffice, svcOffice: svcOffice, reportsAdd: reportsAdd, reportsRemove: reportsRemove, reportsReload: reportsReload, syncKeyNew: syncKeyNew, syncKeyRevoke: syncKeyRevoke, syncScript: syncScript, syncCmd: syncCmd, emgList: emgList, emgFlag: emgFlag, emgClear: emgClear, emgPushStatus: emgPushStatus, emgSaveCfg: emgSaveCfg, purgePhotos: purgePhotos, rmActivity: rmActivity, materials: materials, matDecide: matDecide, photoUrls: photoUrls, loadUtil: loadUtil, utilSave: utilSave, utilDropMonth: utilDropMonth, utilZoneSet: utilZoneSet, photoCounts: photoCounts, photoCount: photoCount, loadFlags: loadFlags, flagOf: flagOf, flagLabel: flagLabel, flagPill: flagPill, flagCanSet: flagCanSet, flagFormHTML: flagFormHTML, flagFormBind: flagFormBind, FLAGS: FLAGS, srPhotos: srPhotos, photoStrip: photoStrip, gallery: gallery, mxAllowed: mxAllowed, mxKeyNew: mxKeyNew, mxStatus: mxStatus, mxScript: mxScript, rmDb: rmDb, rmNames: rmNames, uid: uid, roleLabel: roleLabel, dataHTML: dataHTML, logHTML: logHTML, adminPanels: adminPanels, afterRender: afterRender, afterShell: afterShell, save: save, sqmLoad: sqmLoad, sqmSave: sqmSave, boqMap: boqMap };
 
   /* ---------- route: direct to Supabase, or through the relay when supabase.co is blocked (e.g. UAE mobile data) ---------- */
   function probe(base, ms) {
@@ -8537,67 +8534,98 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     };
   }
   /* ---------- By-area materials: admin editor for the per-m² catalogue (stored in the cloud, used by the phone & office "By area" report mode) ---------- */
-  var SQM = { cat: null, loading: false };
+  var SQM = { cat: null, loading: false, boq: null, open: {}, edit: null, snap: null };
   function sqmLineCost(m) { var q = parseFloat(m.q), c = parseFloat(m.c); if (isNaN(q) || isNaN(c)) return ''; return Math.round(q * c * 1000) / 1000; }
+  function sqmTotal(t) { return (t.mats || []).reduce(function (s, m) { var lc = sqmLineCost(m); return s + (lc === '' ? 0 : lc); }, 0); }
+  // fill the locked fields (description, unit price, unit) from the BOQ list by code; returns true when the code is known
+  function sqmFromBoq(m) { var b = SQM.boq && SQM.boq[String(m.line || '').trim()]; if (b) { m.descr = b.descr; m.c = b.cost; m.u = b.unit; return true; } return false; }
   function sqmTabHTML() {
     if (SQM.cat == null) return section('SQM', 'By-area materials', 'المواد حسب المساحة', '', '<div id="sqmBox"><div class="notice">Loading the catalogue…</div></div>');
-    var types = SQM.cat.map(function (t, ti) {
+    var noBoq = !SQM.boq || !Object.keys(SQM.boq).length;
+    var body = SQM.cat.map(function (t, ti) {
+      var isOpen = !!SQM.open[ti], isEdit = SQM.edit === ti, total = sqmTotal(t);
+      var head = '<div data-sqtoggle="' + ti + '" style="display:flex;align-items:center;gap:10px;padding:11px 12px;cursor:pointer">' +
+        '<span style="width:14px;color:#64748b">' + (isOpen ? '▾' : '▸') + '</span><b style="flex:1">' + esc(t.name || '(no name)') + '</b>' +
+        '<span class="muted">AED ' + esc(String(Math.round(total * 1000) / 1000)) + ' / m²</span></div>';
+      if (!isOpen) return '<div class="panel" style="margin-top:10px;padding:0">' + head + '</div>';
       var rows = (t.mats || []).map(function (m, ri) {
+        if (!isEdit) return '<tr><td>' + esc(m.line || '') + '</td><td>' + esc(m.descr || '') + '</td><td class="n">' + esc(String(m.q == null ? '' : m.q)) + '</td><td class="n">' + esc(m.c == null ? '' : String(m.c)) + '</td><td class="n">' + esc(String(sqmLineCost(m))) + '</td></tr>';
+        var known = sqmFromBoq(m);
         return '<tr>' +
-          '<td><input data-sqf="line" data-sqt="' + ti + '" data-sqr="' + ri + '" value="' + esc(m.line || '') + '" style="width:76px" aria-label="BOQ line"></td>' +
-          '<td><input data-sqf="descr" data-sqt="' + ti + '" data-sqr="' + ri + '" value="' + esc(m.descr || '') + '" style="width:100%;min-width:220px" aria-label="Description"></td>' +
-          '<td><input type="number" step="0.0001" min="0" data-sqf="q" data-sqt="' + ti + '" data-sqr="' + ri + '" value="' + esc(m.q == null ? '' : m.q) + '" style="width:92px" aria-label="Qty per square metre"></td>' +
-          '<td><input type="number" step="0.01" min="0" data-sqf="c" data-sqt="' + ti + '" data-sqr="' + ri + '" value="' + esc(m.c == null ? '' : m.c) + '" style="width:92px" aria-label="Unit price AED"></td>' +
-          '<td class="n" data-sqcost="' + ti + '_' + ri + '">' + esc(String(sqmLineCost(m))) + '</td>' +
-          '<td><button class="btn sm" data-sqdelrow="' + ti + '_' + ri + '" title="Remove material" aria-label="Remove material">✕</button></td>' +
-          '</tr>';
+          '<td><input data-sqline="' + ti + '_' + ri + '" value="' + esc(m.line || '') + '" style="width:88px" placeholder="code" aria-label="BOQ line"></td>' +
+          '<td>' + (m.line ? (known ? esc(m.descr || '') : '<span class="bad-t">not in BOQ</span>') : '<span class="muted">enter a BOQ code →</span>') + '</td>' +
+          '<td><input type="number" step="0.0001" min="0" data-sqq="' + ti + '_' + ri + '" value="' + esc(m.q == null ? '' : m.q) + '" style="width:90px" aria-label="Qty per m²"></td>' +
+          '<td class="n" style="color:#64748b">' + (known && m.c != null ? esc(String(m.c)) : '—') + '</td>' +
+          '<td class="n" data-sqlc="' + ti + '_' + ri + '" style="color:#64748b">' + esc(String(sqmLineCost(m))) + '</td>' +
+          '<td><button class="btn sm" data-sqdel="' + ti + '_' + ri + '" aria-label="Remove">✕</button></td></tr>';
       }).join('');
-      var total = (t.mats || []).reduce(function (s, m) { var lc = sqmLineCost(m); return s + (lc === '' ? 0 : lc); }, 0);
-      return '<div class="panel" style="margin-top:14px"><div class="form" style="align-items:flex-end;gap:10px"><div class="f grow"><label>Work type name</label><input data-sqf="name" data-sqt="' + ti + '" value="' + esc(t.name || '') + '" style="font-weight:600"></div><button class="btn" data-sqdeltype="' + ti + '">Delete type</button></div>' +
-        '<div class="tw"><table class="t"><thead><tr><th>BOQ line</th><th>Material description</th><th>Qty / m²</th><th>Unit price (AED)</th><th class="n">Line cost</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="muted">No materials — add one.</td></tr>') + '</tbody><tfoot><tr><td colspan="4" class="n"><b>Total per m²</b></td><td class="n"><b>' + esc(String(Math.round(total * 1000) / 1000)) + '</b></td><td></td></tr></tfoot></table></div>' +
-        '<div style="margin-top:6px"><button class="btn sm" data-sqaddrow="' + ti + '">+ Add material</button></div></div>';
+      var tbl = '<div class="tw"><table class="t"><thead><tr><th>BOQ line</th><th>Material description</th><th>Qty / m²</th><th>Unit price (AED)</th><th class="n">Line cost</th>' + (isEdit ? '<th></th>' : '') + '</tr></thead><tbody>' + (rows || '<tr><td colspan="' + (isEdit ? 6 : 5) + '" class="muted">No materials.</td></tr>') + '</tbody><tfoot><tr><td colspan="4" class="n"><b>Total / m²</b></td><td class="n"><b>' + esc(String(Math.round(total * 1000) / 1000)) + '</b></td>' + (isEdit ? '<td></td>' : '') + '</tr></tfoot></table></div>';
+      var inner;
+      if (isEdit) {
+        inner = '<div class="form" style="margin:0 0 8px"><div class="f grow"><label>Work type name</label><input data-sqname="' + ti + '" value="' + esc(t.name || '') + '" style="font-weight:600"></div></div>' + tbl +
+          '<div class="sv-hint" style="margin:6px 0">الوصف والسعر وتكلفة السطر تُملأ تلقائياً من BOQ عند إدخال الكود، وهي حقول مغلقة.</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center"><button class="btn sm" data-sqadd="' + ti + '">+ Add material</button><button class="btn primary" data-sqsave="' + ti + '">Save</button><button class="btn" data-sqcancel="' + ti + '">Cancel</button><span class="status" id="sqmSt"></span></div>';
+      } else {
+        inner = tbl + '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn" data-sqedit="' + ti + '"' + (SQM.edit != null ? ' disabled' : '') + '>✏ Edit materials</button><button class="btn" data-sqdeltype="' + ti + '"' + (SQM.edit != null ? ' disabled' : '') + '>Delete type</button></div>';
+      }
+      return '<div class="panel" style="margin-top:10px">' + head + '<div style="padding:0 12px 12px">' + inner + '</div></div>';
     }).join('');
-    var tools = '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 4px;align-items:center"><button class="btn" data-sqaddtype="1">+ Add work type</button><button class="btn primary" id="sqmSave">Save catalogue</button><button class="btn" id="sqmReload">Reload</button><span class="status" id="sqmSt"></span></div>';
-    return section('SQM', 'By-area materials', 'المواد حسب المساحة (لكل م²)', 'When a supervisor or the office picks a work type under “By area (m²)” while preparing a report, these materials are added automatically (quantity × area) with their BOQ codes. Changes here apply to everyone. Admin only.', '<div id="sqmBox">' + (types || '<div class="notice">No work types yet. Add one.</div>') + tools + '</div>');
+    var tools = '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 4px;align-items:center"><button class="btn" data-sqaddtype="1"' + (SQM.edit != null ? ' disabled' : '') + '>+ Add work type</button><button class="btn" id="sqmReload"' + (SQM.edit != null ? ' disabled' : '') + '>Reload</button>' + (SQM.edit == null ? '<span class="status" id="sqmSt"></span>' : '') + '</div>';
+    return section('SQM', 'By-area materials', 'المواد حسب المساحة (لكل م²)', 'اضغط على العمل لفتحه. المواد تأتي فقط من قائمة BOQ — أدخل كود المادة فتُملأ الوصف والسعر وتكلفة السطر تلقائياً وتبقى مغلقة. التغييرات تطبّق على الجميع. للأدمن فقط.', '<div id="sqmBox">' + (noBoq ? '<div class="notice" style="background:#fdecea;border-color:#f5c2c0">تعذّر تحميل قائمة BOQ — لا يمكن ربط الأكواد. حدّث الصفحة أو تأكّد من رفع كتالوج المواد.</div>' : '') + (body || '<div class="notice">لا توجد أعمال بعد. أضف واحداً.</div>') + tools + '</div>');
+  }
+  function sqmReadDom() {
+    if (SQM.edit == null) return; var ti = SQM.edit, t = SQM.cat[ti]; if (!t) return;
+    var nm = document.querySelector('#sqmBox [data-sqname="' + ti + '"]'); if (nm) t.name = nm.value;
+    Array.prototype.forEach.call(document.querySelectorAll('#sqmBox [data-sqline]'), function (el) { var p = el.getAttribute('data-sqline').split('_'); var m = (SQM.cat[+p[0]] || {}).mats && SQM.cat[+p[0]].mats[+p[1]]; if (m) m.line = el.value.trim(); });
+    Array.prototype.forEach.call(document.querySelectorAll('#sqmBox [data-sqq]'), function (el) { var p = el.getAttribute('data-sqq').split('_'); var m = (SQM.cat[+p[0]] || {}).mats && SQM.cat[+p[0]].mats[+p[1]]; if (m) m.q = el.value; });
+    (t.mats || []).forEach(function (m) { sqmFromBoq(m); });
   }
   async function bindSqm() {
-    if (SQM.cat == null) { if (SQM.loading) return; SQM.loading = true; try { SQM.cat = clone(await window.DM_CLOUD.sqmLoad()); } catch (e) { SQM.cat = []; } SQM.loading = false; render(); return; }
-    var on = function (sel, ev, fn) { Array.prototype.forEach.call(document.querySelectorAll('#sqmBox ' + sel), function (e) { e['on' + ev] = function (x) { fn(e, x); }; }); };
-    on('[data-sqf]', 'input', function (e) {
-      var ti = +e.getAttribute('data-sqt'), f = e.getAttribute('data-sqf'); if (!SQM.cat[ti]) return;
-      if (f === 'name') { SQM.cat[ti].name = e.value; return; }
-      var ri = +e.getAttribute('data-sqr'), m = SQM.cat[ti].mats[ri]; if (!m) return;
-      m[f] = e.value;
-      if (f === 'q' || f === 'c') { var cc = document.querySelector('#sqmBox [data-sqcost="' + ti + '_' + ri + '"]'); if (cc) cc.textContent = String(sqmLineCost(m)); }
-    });
-    on('[data-sqaddrow]', 'click', function (e) { var ti = +e.getAttribute('data-sqaddrow'); SQM.cat[ti].mats.push({ line: '', descr: '', q: '', c: '' }); render(); });
-    on('[data-sqdelrow]', 'click', function (e) { var p = e.getAttribute('data-sqdelrow').split('_'); SQM.cat[+p[0]].mats.splice(+p[1], 1); render(); });
-    on('[data-sqdeltype]', 'click', function (e) { var ti = +e.getAttribute('data-sqdeltype'); if (!window.confirm('Delete the work type “' + (SQM.cat[ti].name || '') + '” and all its materials?')) return; SQM.cat.splice(ti, 1); render(); });
-    on('[data-sqaddtype]', 'click', function () { SQM.cat.push({ name: 'New work type', mats: [{ line: '', descr: '', q: '', c: '' }] }); render(); });
-    on('#sqmReload', 'click', function () { if (SQM.cat && !window.confirm('Reload from the saved catalogue and lose unsaved changes?')) return; SQM.cat = null; SQM.loading = false; render(); });
-    on('#sqmSave', 'click', function (el) { sqmDoSave(el); });
-  }
-  async function sqmDoSave(btn) {
-    var clean = [], names = {};
-    for (var i = 0; i < SQM.cat.length; i++) {
-      var t = SQM.cat[i], nm = String(t.name || '').trim();
-      if (!nm) { setSt('sqmSt', 'Every work type needs a name.', 'err'); return; }
-      if (names[nm.toLowerCase()]) { setSt('sqmSt', 'Two work types have the same name: ' + nm, 'err'); return; }
-      names[nm.toLowerCase()] = 1;
-      var mats = [];
-      (t.mats || []).forEach(function (m) {
-        var line = String(m.line || '').trim(), descr = String(m.descr || '').trim();
-        if (!line && !descr) return;
-        mats.push({ line: line, descr: descr, q: (m.q === '' || m.q == null) ? 0 : +m.q, c: (m.c === '' || m.c == null) ? null : +m.c });
-      });
-      if (!mats.length) { setSt('sqmSt', '“' + nm + '” has no materials.', 'err'); return; }
-      clean.push({ name: nm, mats: mats });
+    if (SQM.cat == null) {
+      if (SQM.loading) return; SQM.loading = true;
+      try { var res = await Promise.all([window.DM_CLOUD.sqmLoad(), window.DM_CLOUD.boqMap()]); SQM.cat = clone(res[0] || []); SQM.boq = res[1] || {}; }
+      catch (e) { SQM.cat = SQM.cat || []; SQM.boq = SQM.boq || {}; }
+      SQM.loading = false; render(); return;
     }
-    if (!clean.length) { setSt('sqmSt', 'Add at least one work type.', 'err'); return; }
-    btn.disabled = true; setSt('sqmSt', 'Saving…');
-    try { await window.DM_CLOUD.sqmSave(clean); SQM.cat = clean; setSt('sqmSt', 'Saved ✓', 'ok'); toast('By-area materials saved'); }
+    var on = function (sel, ev, fn) { Array.prototype.forEach.call(document.querySelectorAll('#sqmBox ' + sel), function (e) { e['on' + ev] = function (x) { fn(e, x); }; }); };
+    var pr = function (el, a) { var p = el.getAttribute(a).split('_'); return { ti: +p[0], ri: +p[1] }; };
+    on('[data-sqtoggle]', 'click', function (e) { if (SQM.edit != null) return; var ti = +e.getAttribute('data-sqtoggle'); SQM.open[ti] = !SQM.open[ti]; render(); });
+    on('[data-sqedit]', 'click', function (e) { var ti = +e.getAttribute('data-sqedit'); SQM.edit = ti; SQM.open[ti] = true; SQM.snap = JSON.stringify(SQM.cat[ti]); render(); });
+    on('[data-sqcancel]', 'click', function (e) { var ti = +e.getAttribute('data-sqcancel'); if (SQM.snap != null) SQM.cat[ti] = JSON.parse(SQM.snap); SQM.edit = null; SQM.snap = null; render(); });
+    on('[data-sqname]', 'input', function (e) { var ti = +e.getAttribute('data-sqname'); if (SQM.cat[ti]) SQM.cat[ti].name = e.value; });
+    on('[data-sqline]', 'change', function (e) { var p = pr(e, 'data-sqline'); var m = SQM.cat[p.ti].mats[p.ri]; m.line = e.value.trim(); sqmFromBoq(m); render(); });
+    on('[data-sqq]', 'input', function (e) { var p = pr(e, 'data-sqq'); var m = SQM.cat[p.ti].mats[p.ri]; m.q = e.value; var lc = document.querySelector('#sqmBox [data-sqlc="' + p.ti + '_' + p.ri + '"]'); if (lc) lc.textContent = String(sqmLineCost(m)); });
+    on('[data-sqdel]', 'click', function (e) { var p = pr(e, 'data-sqdel'); sqmReadDom(); SQM.cat[p.ti].mats.splice(p.ri, 1); render(); });
+    on('[data-sqadd]', 'click', function (e) { var ti = +e.getAttribute('data-sqadd'); sqmReadDom(); SQM.cat[ti].mats.push({ line: '', descr: '', q: '', c: null }); render(); });
+    on('[data-sqsave]', 'click', function (e) { sqmSaveType(+e.getAttribute('data-sqsave')); });
+    on('[data-sqdeltype]', 'click', function (e) { var ti = +e.getAttribute('data-sqdeltype'); if (!window.confirm('Delete the work type “' + (SQM.cat[ti].name || '') + '”?')) return; SQM.cat.splice(ti, 1); SQM.open = {}; sqmPersist(); });
+    on('[data-sqaddtype]', 'click', function () { SQM.cat.push({ name: '', mats: [{ line: '', descr: '', q: '', c: null }] }); var ti = SQM.cat.length - 1; SQM.edit = ti; SQM.open[ti] = true; SQM.snap = JSON.stringify(SQM.cat[ti]); render(); });
+    on('#sqmReload', 'click', function () { SQM.cat = null; SQM.loading = false; SQM.open = {}; SQM.edit = null; SQM.snap = null; render(); });
+  }
+  async function sqmSaveType(ti) {
+    sqmReadDom();
+    var t = SQM.cat[ti], nm = String(t.name || '').trim();
+    if (!nm) { setSt('sqmSt', 'أدخل اسم العمل.', 'err'); return; }
+    for (var j = 0; j < SQM.cat.length; j++) if (j !== ti && String(SQM.cat[j].name || '').trim().toLowerCase() === nm.toLowerCase()) { setSt('sqmSt', 'يوجد عمل آخر بنفس الاسم.', 'err'); return; }
+    var mats = [];
+    for (var i = 0; i < (t.mats || []).length; i++) {
+      var m = t.mats[i], line = String(m.line || '').trim();
+      if (!line) continue;
+      if (!sqmFromBoq(m)) { setSt('sqmSt', 'الكود ' + line + ' غير موجود في قائمة BOQ.', 'err'); return; }
+      var q = (m.q === '' || m.q == null) ? 0 : +m.q;
+      if (!(q > 0)) { setSt('sqmSt', 'أدخل كمية للكود ' + line + '.', 'err'); return; }
+      mats.push({ line: line, descr: m.descr || '', q: q, c: m.c == null ? null : +m.c, u: m.u || '' });
+    }
+    if (!mats.length) { setSt('sqmSt', 'أضف مادة واحدة على الأقل.', 'err'); return; }
+    t.name = nm; t.mats = mats;
+    await sqmPersist(function () { SQM.edit = null; SQM.snap = null; });
+  }
+  async function sqmPersist(after) {
+    var clean = SQM.cat.filter(function (t) { return String(t.name || '').trim() && (t.mats || []).some(function (m) { return String(m.line || '').trim(); }); })
+      .map(function (t) { return { name: String(t.name).trim(), mats: (t.mats || []).filter(function (m) { return String(m.line || '').trim(); }).map(function (m) { return { line: String(m.line).trim(), descr: m.descr || '', q: (m.q === '' || m.q == null) ? 0 : +m.q, c: m.c == null ? null : +m.c, u: m.u || '' }; }) }; });
+    setSt('sqmSt', 'Saving…');
+    try { await window.DM_CLOUD.sqmSave(clean); if (after) after(); render(); setSt('sqmSt', 'Saved ✓', 'ok'); toast('By-area materials saved'); }
     catch (e) { setSt('sqmSt', 'Not saved: ' + String((e && e.message) || e), 'err'); }
-    btn.disabled = false;
   }
 
   function visibleTabs() {
