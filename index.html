@@ -3756,7 +3756,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.18';
+  var DM_VER = 'v5.20';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5393,7 +5393,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       var r = q.r, t = rvTrk(r.sr); if (url) { URL.revokeObjectURL(url); url = null; }
       ov.innerHTML = '<div class="ppo-box" style="width:min(1000px,100%);height:94vh;display:flex;flex-direction:column;padding:12px" role="dialog" aria-modal="true" aria-label="Review">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><b>SR ' + esc(r.sr) + '</b> · ' + (q.k === 'svc' ? 'Portal report · signed ' + esc(dmDxb(r.signed_at)) + ' · ' + esc(r.owner || '') + (r.prepared_name ? ' (team: ' + esc(r.prepared_name) + ')' : '') : 'PDF from email · ' + esc(r.fname || '') + ' · uploaded by ' + esc(r.up_name || '')) +
-        '<div class="muted" style="font-size:.78rem">' + (t ? esc(String(t.locd || '').replace(/_/g, ' · ')) + (t.mx ? ' · Maximo ' + esc(t.mx) : '') + (t.wo ? ' · WO ' + esc(t.wo) : '') : 'Not in the tracker') + (r.rv_note && q.k === 'svc' ? ' · <b style="color:#b42318">Returned before: “' + esc(r.rv_note) + '”</b>' : '') + '</div></div>' +
+        '<div class="muted" style="font-size:.78rem">' + (t ? esc(String(t.locd || '').replace(/_/g, ' · ')) + (t.mx ? ' · Maximo ' + esc(t.mx) : '') + (t.wo ? ' · WO ' + esc(t.wo) : '') : 'Not in the tracker') + (appr && r.rv_name ? ' · <b style="color:#067647">✓ Approved by ' + esc(r.rv_name) + '</b>' + (r.rv_at ? ' <span style="color:#067647">(' + esc(dmDxb(r.rv_at)) + ')</span>' : '') : '') + (r.rv_note && q.k === 'svc' ? ' · <b style="color:#b42318">Returned before: “' + esc(r.rv_note) + '”</b>' : '') + '</div></div>' +
         '<div style="display:flex;gap:6px;align-items:center"><span class="muted">' + (done + 1) + ' · ' + left + ' left' + '</span><button class="btn xs" id="rvFs" title="Full screen (F)" aria-label="Full screen">' + (RV.full ? '🗗 Exit full screen' : '⛶ Full screen') + '</button><button class="btn xs" data-x="1" aria-label="Close">✕</button></div></div>' +
         '<div id="rvBody" style="flex:1;overflow:auto;margin:8px 0;background:#e9edf3;border-radius:8px;padding:8px"><div class="notice">Loading…</div></div>' +
         '<div id="rvRetBox" hidden style="margin-bottom:8px"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' + RV_REASONS.map(function (s, k) { return '<button class="btn xs" data-rr="' + k + '">' + esc(s) + '</button>'; }).join('') + '</div><textarea id="rvNote" rows="2" style="width:100%" placeholder="What must the supervisor correct?" aria-label="Note for the supervisor"></textarea><div style="display:flex;gap:8px;margin-top:6px"><button class="btn danger" id="rvRetGo">↩ Send back to the supervisor</button><button class="btn" id="rvRetNo">Cancel</button></div></div>' +
