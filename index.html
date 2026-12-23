@@ -1103,9 +1103,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var pXf = rpcAll('sr_transfers').catch(function () { return []; });
     var pWo = fetchAll('wo_list', 'wo,wtype,cat,done,cost,sr,fz,zn,trade,rd,status', 'wo', null, 6).catch(function () { return []; });   // parallel paging (13k+ rows) — much faster than one request at a time
     var pSv = svsLoad(), pSc = scopeLoad();
-    var _ld = (function () { try { return performance.now(); } catch (e) { return Date.now(); } })();
-    var all = await Promise.all([pSr, loadReports(), pPpm, pSn, pXf, pWo, pSv, pSc]);
-    try { console.log('[DM perf] dataLoad=' + Math.round(((window.performance && performance.now()) || Date.now()) - _ld) + 'ms'); } catch (e) { }
+    var _pn = function () { try { return performance.now(); } catch (e) { return Date.now(); } };
+    var _ld = _pn();
+    var _t = function (label, p) { var s = _pn(); return Promise.resolve(p).then(function (v) { try { console.log('[DM perf] ' + label + '=' + Math.round(_pn() - s) + 'ms' + (Array.isArray(v) ? ' rows=' + v.length : v && typeof v === 'object' ? ' keys=' + Object.keys(v).length : '')); } catch (e) { } return v; }); };
+    var all = await Promise.all([_t('sr', pSr), _t('reports', loadReports()), _t('ppm', pPpm), _t('snapshots', pSn), _t('transfers', pXf), _t('wo_list', pWo), _t('svs', pSv), _t('scope', pSc)]);
+    try { console.log('[DM perf] dataLoad(total)=' + Math.round(_pn() - _ld) + 'ms'); } catch (e) { }
     var sr = all[0], reps = all[1], ppm = all[2], snaps = all[3], util = undefined, xf = {};
     reps.list = repsMerge(reps.list, all[6]);
     (all[4] || []).forEach(function (x) { xf[x.id] = x; });
@@ -3755,7 +3757,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.26';
+  var DM_VER = 'v5.27';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
