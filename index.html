@@ -3760,7 +3760,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.23';
+  var DM_VER = 'v5.24';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -6799,7 +6799,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     return SCOPE_M[k + '|area|' + String(o.area || '').trim().toUpperCase()] || SCOPE_M[k + '|zone|' + z] || '';
   }
   function labSup(o) { var k = srKind(o), so = scopeOwner(o, k); if (so) return so; if (k === 'CIVIL') { var m = {}; try { m = rmCivilMap(); } catch (e) { m = RM_CIVIL_DEF; } return m[o.fz] || 'Unassigned (civil)'; } if (k === 'ADHOC') return 'AD-HOC'; return o.sup || 'Unassigned (MEP)'; }
-  function regScoped(cm) { return REGF.scope === 'O' ? cm.filter(function (o) { return o.st === 'O'; }) : cm; }
+  function regScoped(cm) {
+    var rep = {}; (RAW.reports || []).forEach(function (r) { rep[String(r.sr)] = 1; });   // SRs that already have a completed (signed) report = work finished and reported
+    var a = cm.filter(function (o) { return !rep[o.id]; });   // work finished and report prepared → hide from the register (regardless of the Maximo status)
+    return REGF.scope === 'O' ? a.filter(function (o) { return o.st === 'O'; }) : a;
+  }
   // same split as RM works: open works marked for a contractor (quotation) are counted under "Contractor works", not under the team
   var REG_SUB = 'Contractor works (quotation)';
   function regLs(o) { return o.st === 'O' && typeof rmState === 'function' && rmState(o).st === 'sub' ? REG_SUB : labSup(o); }
@@ -7486,8 +7490,10 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     return '<input ' + (type ? 'type="' + type + '" ' : '') + 'data-rmqf="' + f + '" data-id="' + esc(o.id) + '" value="' + esc(v) + '" placeholder="' + esc(ph || '') + '" aria-label="' + esc(ph || f) + '" style="width:' + (w || 120) + 'px">';
   }
   function rmRows(cm) {
+    var rep = {}; (RAW.reports || []).forEach(function (r) { rep[String(r.sr)] = 1; });   // SRs that already have a completed (signed) report = work finished and reported
     return cm.filter(function (o) {
       if (o.st !== 'O') return false;
+      if (rep[o.id]) return false;   // work finished and report prepared → no longer a follow-up work (regardless of the Maximo status)
       var d = rmDisc(o);
       if (RMV.disc === 'CIVIL' && d !== 'CIVIL') return false;
       if (RMV.disc === 'MEP' && d !== 'MEP') return false;
