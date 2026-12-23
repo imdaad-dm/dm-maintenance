@@ -1101,7 +1101,12 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var pPpm = ppmViaEdge(pStamp).then(function (rows) { return rows || cachedTable('ppm', 'ppm', PPM_COLS + ',cost', 'id', null, null, pStamp).catch(function () { return fetchAll('ppm', PPM_COLS, 'id'); }); });
     var pSn = (async function () { var sq = await sb.from('snapshots').select('c,t,o,d').order('c'); if (sq.error && /\bd\b|column/i.test(sq.error.message || '')) sq = await sb.from('snapshots').select('c,t,o').order('c'); return chk(sq); })();
     var pXf = rpcAll('sr_transfers').catch(function () { return []; });
-    var pWo = fetchAll('wo_list', 'wo,wtype,cat,done,cost,sr,fz,zn,trade,rd,status', 'wo', null, 6).catch(function () { return []; });   // parallel paging (13k+ rows) — much faster than one request at a time
+    // work orders (13k+ rows): cache in IndexedDB keyed by the latest WO upload, so it is re-downloaded only when a new WO list is uploaded (every open/refresh is otherwise instant)
+    var pWo = (async function () {
+      var woStamp = '';
+      try { var w = await sb.from('upload_log').select('id').eq('kind', 'wo').order('id', { ascending: false }).limit(1); if (!w.error && w.data && w.data[0]) woStamp = 'wo' + w.data[0].id; } catch (e) { }
+      try { return await cachedTable('wo', 'wo_list', 'wo,wtype,cat,done,cost,sr,fz,zn,trade,rd,status', 'wo', 'wo', null, woStamp); } catch (e) { return []; }
+    })();
     var pSv = svsLoad(), pSc = scopeLoad();
     var _pn = function () { try { return performance.now(); } catch (e) { return Date.now(); } };
     var _ld = _pn();
@@ -3757,7 +3762,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.27';
+  var DM_VER = 'v5.28';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
