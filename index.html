@@ -3760,7 +3760,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.24';
+  var DM_VER = 'v5.25';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -9021,9 +9021,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       var MXCLOSED = ['COMP', 'COMPLETE', 'COMPLETED', 'CLOSE', 'CLOSED', 'CAN', 'CANCEL', 'CANCELLED', 'CANCELED'];
       var hasReport = (rep !== undefined && rep !== null), mxClosed = MXCLOSED.indexOf(String(o.mx || '').trim().toUpperCase()) >= 0;
       var ovr = CLOUD && window.DM_CLOUD.srTradeGet ? window.DM_CLOUD.srTradeGet(o.id) : '';
-      var effTrade = ovr ? (ovr === 'CIVIL' ? 'Civil' : 'MEP') : tl(o.tr);
+      var xk = o.xk ? (String(o.xk).toUpperCase() === 'CIVIL' ? 'Civil' : 'MEP') : '';   // supervisor's phone transfer (sr_transfers)
+      var effTrade = ovr ? (ovr === 'CIVIL' ? 'Civil' : 'MEP') : (xk || tl(o.tr));   // engineer override wins, then the supervisor transfer, then the tracker trade
+      var changed = !!(ovr || xk);
       var canTrade = CLOUD && window.DM_CLOUD.srTradeCanSet && window.DM_CLOUD.srTradeCanSet() && !hasReport && !mxClosed;
-      rows.push(['Trade (routing)', esc(effTrade) + (ovr ? ' <span class="muted" style="font-size:.72rem">(changed)</span>' : '') + (canTrade ? ' <button class="btn xs" id="srdTrade" title="Change Civil / MEP: routes the SR to that trade’s supervisor on the phone and engineer for review">⇄ Change</button>' : '')]);
+      rows.push(['Trade (routing)', esc(effTrade) + (changed ? ' <span class="muted" style="font-size:.72rem">(changed' + (xk && !ovr ? ' by supervisor' : '') + ')</span>' : '') + (canTrade ? ' <button class="btn xs" id="srdTrade" title="Change Civil / MEP: routes the SR to that trade’s supervisor on the phone and engineer for review">⇄ Change</button>' : '')]);
       if (rep !== undefined) rows.push(['Service report', rep ? '<span class="pill good">' + (rep.src === 'portal' ? 'Signed in the portal' : 'Old report (email)') + '</span>' + (rep.at ? ' ' + esc(dmDxb(rep.at, true)) : '') : '<span class="pill na">Not received</span>']);
       if (CLOUD && window.DM_CLOUD.flagOf && window.DM_CLOUD.flagOf(o.id)) { var fg = window.DM_CLOUD.flagOf(o.id); rows.unshift(['SR status', window.DM_CLOUD.flagPill(o.id) + (fg.note ? '<div class="muted" style="font-size:.8rem">' + esc(fg.note) + '</div>' : '')]); }
       if (rm) rows.push(['RM works', esc([rm.st === 'done' ? 'Completed ' + (rm.doneAt || '') : rm.st === 'inprog' ? 'In progress since ' + (rm.startAt || '') : rm.st === 'sub' || rm.need === 'yes' ? 'Contractor' : 'To do', rm.note || ''].filter(Boolean).join(' · '))]);
@@ -9102,8 +9104,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
 
   var themeOn = false;
   async function boot() {
-    prepare(); shell(); render(); if (!themeOn) { themeWatch(); themeOn = true; }
-    if (CLOUD) { ADMIN = ROLE === 'admin'; try { await rmStart(); } catch (e) { RM_ERR = 'RM works could not start.'; } drawTabs(); render(); if (window.DM_CLOUD.afterShell) window.DM_CLOUD.afterShell(); return; }
+    var _p = function () { try { return performance.now(); } catch (e) { return Date.now(); } };
+    var _t0 = _p(); prepare(); var _t1 = _p(); shell(); render(); var _t2 = _p();
+    try { console.log('[DM perf] prepare=' + Math.round(_t1 - _t0) + 'ms firstRender=' + Math.round(_t2 - _t1) + 'ms tab=' + tab + ' | CM=' + (CM ? CM.length : 0) + ' PPM=' + (PPM ? PPM.length : 0) + ' reports=' + ((RAW.reports || []).length) + ' svs=' + (RAW.svs ? Object.keys(RAW.svs).length : 0) + ' snapshots=' + ((RAW.snapshots || []).length) + ' wo=' + ((RAW.wo || []).length) + ' scope=' + ((RAW.scope || []).length)); } catch (e) { }
+    if (!themeOn) { themeWatch(); themeOn = true; }
+    if (CLOUD) { ADMIN = ROLE === 'admin'; var _r0 = _p(); try { await rmStart(); } catch (e) { RM_ERR = 'RM works could not start.'; } var _r1 = _p(); drawTabs(); render(); var _r2 = _p(); try { console.log('[DM perf] rmStart=' + Math.round(_r1 - _r0) + 'ms secondRender=' + Math.round(_r2 - _r1) + 'ms RMS=' + (typeof RMS !== 'undefined' && RMS ? Object.keys(RMS).length : 0)); } catch (e) { } if (window.DM_CLOUD.afterShell) window.DM_CLOUD.afterShell(); return; }
     if (DEV) { if (RAW.edition === 'admin' || RAW.edition === 'operator') { ADMIN = true; } await meInit(); if (/devadmin/.test(location.hash)) ADMIN = true; await rmStart(); await permStart(); drawTabs(); render(); return; }
     try {
       var results = await Promise.all([claude.use('user'), claude.use('artifact'), claude.use('downloads')]);
