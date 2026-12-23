@@ -1108,11 +1108,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       try { return await cachedTable('wo', 'wo_list', 'wo,wtype,cat,done,cost,sr,fz,zn,trade,rd,status', 'wo', 'wo', null, woStamp); } catch (e) { return []; }
     })();
     var pSv = svsLoad(), pSc = scopeLoad();
-    var _pn = function () { try { return performance.now(); } catch (e) { return Date.now(); } };
-    var _ld = _pn();
-    var _t = function (label, p) { var s = _pn(); return Promise.resolve(p).then(function (v) { try { console.log('[DM perf] ' + label + '=' + Math.round(_pn() - s) + 'ms' + (Array.isArray(v) ? ' rows=' + v.length : v && typeof v === 'object' ? ' keys=' + Object.keys(v).length : '')); } catch (e) { } return v; }); };
-    var all = await Promise.all([_t('sr', pSr), _t('reports', loadReports()), _t('ppm', pPpm), _t('snapshots', pSn), _t('transfers', pXf), _t('wo_list', pWo), _t('svs', pSv), _t('scope', pSc)]);
-    try { console.log('[DM perf] dataLoad(total)=' + Math.round(_pn() - _ld) + 'ms'); } catch (e) { }
+    var all = await Promise.all([pSr, loadReports(), pPpm, pSn, pXf, pWo, pSv, pSc]);
     var sr = all[0], reps = all[1], ppm = all[2], snaps = all[3], util = undefined, xf = {};
     reps.list = repsMerge(reps.list, all[6]);
     (all[4] || []).forEach(function (x) { xf[x.id] = x; });
@@ -3319,7 +3315,39 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     draw();
   }
   /* ===================== office: reports received from the phones ===================== */
-  var SVO = { rows: null, ext: [], cnt: null, f: { st: '', own: '', mx: null, q: '', rv: '', type: '', trade: '', rvday: '' }, sel: {}, el: null };
+  var SVO = { rows: null, ext: [], cnt: null, f: { st: '', own: '', mx: null, q: '', rv: '', type: '', trade: '', rvday: '', excl: (function () { try { return localStorage.getItem('dm.svo.excl') === '1'; } catch (e) { return false; } })() }, sel: {}, el: null, excl: null, exclN: 0 };
+  // permanent, accumulating exclude list of SR numbers (for the "Hide excluded" filter in Service reports)
+  async function svoLoadExcl() {
+    try { var m = {}, n = 0; for (var f = 0; f <= 60000; f += 1000) { var r = await sb.from('rv_exclude').select('sr').order('sr').range(f, f + 999); if (r.error) { SVO.excl = SVO.excl || {}; return; } (r.data || []).forEach(function (x) { m[String(x.sr)] = 1; n++; }); if ((r.data || []).length < 1000) break; } SVO.excl = m; SVO.exclN = n; } catch (e) { SVO.excl = SVO.excl || {}; }
+  }
+  async function svoExclUpload(file) {
+    setMsg('svoExclSt', 'Reading ' + file.name + '…');
+    try {
+      if (typeof XLSX === 'undefined') { try { await svcLib('xlsx', function () { return !!window.XLSX; }); } catch (e) { } }
+      var X = window.XLSX; if (!X) throw new Error('Excel reader not available');
+      var wb = X.read(await file.arrayBuffer(), { type: 'array' }), srs = {};
+      wb.SheetNames.forEach(function (sn) {
+        var rows = X.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: null, blankrows: false }), hr = -1, col = -1;
+        for (var i = 0; i < Math.min(rows.length, 15); i++) { var r = (rows[i] || []).map(function (c) { return String(c == null ? '' : c).toLowerCase().trim(); }); for (var c2 = 0; c2 < r.length; c2++) { if (/sr\s*no|^sr$|sr\s*number/.test(r[c2])) { hr = i; col = c2; break; } } if (col >= 0) break; }
+        if (col < 0) return;
+        for (var j = hr + 1; j < rows.length; j++) { var v = (rows[j] || [])[col]; if (v == null) continue; var s = String(typeof v === 'number' ? Math.round(v) : v).trim(); if (/^\d{3,9}$/.test(s)) srs[s] = 1; }
+      });
+      var list = Object.keys(srs);
+      if (!list.length) { setMsg('svoExclSt', 'No SR numbers found — the file needs an "SR No" column.', 'err'); return; }
+      setMsg('svoExclSt', 'Adding ' + list.length + '…');
+      var added = 0;
+      for (var i2 = 0; i2 < list.length; i2 += 500) { var rr = await sb.rpc('rv_exclude_add', { p_srs: list.slice(i2, i2 + 500) }); if (rr.error) throw rr.error; added += (rr.data && rr.data.added) || 0; }
+      await svoLoadExcl();
+      setMsg('svoExclSt', added + ' new SR(s) added · list total ' + (SVO.exclN || 0), 'ok');
+      svoDraw();
+    } catch (e) { setMsg('svoExclSt', 'Failed: ' + (/rv_exclude_add|does not exist/i.test(e.message || '') ? 'run update 71 in Supabase first.' : (e.message || e)), 'err'); }
+  }
+  async function svoExclClear() {
+    if (!window.confirm('Clear the whole exclude list (' + (SVO.exclN || 0) + ' SRs)?')) return;
+    setMsg('svoExclSt', 'Clearing…');
+    try { var r = await sb.rpc('rv_exclude_clear'); if (r.error) throw r.error; await svoLoadExcl(); setMsg('svoExclSt', 'Cleared', 'ok'); svoDraw(); }
+    catch (e) { setMsg('svoExclSt', 'Failed: ' + (e.message || e), 'err'); }
+  }
   function svoDayDxb(ts) { if (!ts) return ''; var d = new Date(ts); if (isNaN(d)) return ''; return new Date(d.getTime() + 4 * 3600000).toISOString().slice(0, 10); }  // Dubai (UTC+4) calendar day of a timestamp
   function svoRvOk(r) { return r.status === 'signed' && (r.rv_status === 'approved' || r.rv_status === undefined); }   // undefined: update 46 not run yet
   var SVC_LIBS = window.DM_LOCAL_LIBS ? { h2c: 'lib-html2canvas.js', pdf: 'lib-jspdf.js', zip: 'lib-jszip.js', xl: 'lib-exceljs.js', tpl: 'svc-tpl.js', pdfjs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js' }
@@ -3348,6 +3376,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       try { var sg = await sb.from('svc_settings').select('uid,sig_path'); SVO.sig = {}; (sg.data || []).forEach(function (x) { if (x.sig_path) SVO.sig[x.uid] = x.sig_path; }); } catch (e) { SVO.sig = SVO.sig || {}; }
       try { SVO.ext = await rvRpcAll('ext_list'); } catch (e) { try { var ex = await sb.rpc('ext_list'); SVO.ext = ex.error ? [] : (ex.data || []); } catch (e2) { SVO.ext = []; } }   // page through ALL email PDFs (Supabase caps a single call at 1000)
       try { var cn = await sb.rpc('rv_counts'); SVO.cnt = cn.error ? null : (cn.data || null); } catch (e) { SVO.cnt = null; }
+      try { await svoLoadExcl(); } catch (e) { }
       RV.ext = SVO.ext; RV.last = {}; (SVO.ext || []).forEach(function (x) { var l = RV.last[x.sr]; if (!l || String(x.up_at) > String(l.up_at)) RV.last[x.sr] = x; });
       if (SVO.el === el && document.body.contains(el)) svoDraw();
     })();
@@ -3519,6 +3548,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       if (f.st) { if (f.st === 'wait') { if (u.kind !== 'svc' || ['ready', 'sent'].indexOf(u.status) < 0) return false; } else if (f.st === 'draft') { if (u.kind !== 'svc' || u.status !== 'draft') return false; } else if (f.st === 'signed') { if (!(u.kind === 'svc' && u.status === 'signed') && u.kind !== 'ext') return false; } }
       if (f.rv) { if (f.rv === 'pending' && u.rv !== 'pending') return false; if (f.rv === 'approved' && !(u.rv === 'approved' && !(u.raw && u.raw.rv_rechecked))) return false; if (f.rv === 'rechecked' && !(u.raw && u.raw.rv_rechecked)) return false; if (f.rv === 'returned' && u.rv !== 'returned') return false; }
       if (f.rvday) { if (svoDayDxb(u.raw && u.raw.rv_at) !== f.rvday) return false; }
+      if (f.excl && SVO.excl && SVO.excl[String(u.sr)]) return false;   // hide SRs on the permanent exclude list
       if (f.mx === 'need' && !svoNeedsDl(u)) return false;
       if (f.mx === 'closed' && !svoMxDlClosed(u.sr)) return false;
       if (f.mx === 'uploaded' && !svoDownloaded(u)) return false;
@@ -3551,6 +3581,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       [['Waiting engineer review', k.pend, 'phone + email PDF'], ['Approved', k.appr, 'ready for Maximo'], ['Needs Maximo close', k.need, 'approved, still open'], ['Drafts on phones', k.draft, 'not finished'], ['Waiting for customer', k.wait, 'ready or link sent']].map(function (x) { return '<div class="kpi"><span class="l">' + x[0] + '</span><span class="v">' + x[1] + '</span><span class="s">' + x[2] + '</span></div>'; }).join('') + '</div>';
     // review + email-PDF upload panel
     if (svoCanReview()) h += '<div class="panel" style="margin-top:12px"><h3>Engineer review<small>' + (svoIsOp() || (profile && profile.role === 'admin') ? 'You review every trade.' : 'You review reports of your trade (Civil / MEP) and the unassigned ones.') + ' One at a time, oldest first.</small></h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="svoRvGo"' + (revN ? '' : ' disabled') + '>▶ Start review (' + revN + ')</button>' + (cnt.recheck ? '<button class="btn" id="svoRvAppr"' + ((cnt.appr || 0) ? '' : ' disabled') + ' title="Re-open reports already approved: edit, return to the supervisor, or keep approved">↻ Re-review approved (' + (cnt.appr || 0) + ')</button>' : '') + (cnt.busy ? '<span class="muted">' + cnt.busy + ' open with other engineers now</span>' : '') + '</div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-top:1px solid #eef1f5;margin-top:8px;padding-top:8px"><label style="display:flex;gap:6px;align-items:center;font-size:.9rem"><input type="checkbox" id="svoExclChk"' + (f.excl ? ' checked' : '') + '> Hide excluded SRs (' + (SVO.exclN || 0) + ')</label>' + (cnt.recheck ? '<button class="btn xs" id="svoExclUp" title="Upload an Excel (SR No column) to add SRs to the permanent exclude list — accumulates across uploads">⬆ Add to exclude list (Excel)</button><input type="file" id="svoExclF" accept=".xlsx,.xls,.csv" hidden><button class="btn xs" id="svoExclClr"' + ((SVO.exclN || 0) ? '' : ' disabled') + '>Clear list</button>' : '') + '<span class="status" id="svoExclSt"></span></div>' +
       (!VIEW ? '<div class="form" style="margin-top:10px"><div class="f"><label for="rvF">Upload service reports received by email (PDF)</label><input type="file" id="rvF" accept="application/pdf,.pdf" multiple></div></div>' +
         '<div style="margin-top:6px">' + (apCanEdit() ? '<button class="btn" id="rvMiss">⬇ SRs without a dashboard report (Excel)</button>' + (profile.role === 'admin' ? ' <button class="btn" id="rvEm">⬇ Email reports list (Excel)</button>' : '') : '') + ' <span class="status" id="rvSt0"></span></div><div id="rvPend"></div><div class="status" id="rvSt1"></div>' : '') + '</div>';
     // filters
@@ -3575,6 +3606,10 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }).join('') + '</tbody></table></div>' + (list.length > 400 ? '<p class="muted">Showing the first 400 of ' + list.length + '. <b>Select all</b> (the top checkbox) covers all ' + list.length + ' in this filter — set Review = Approved, tick it, then Download approved.</p>' : '') + (!list.length ? '<p class="muted">No reports for these filters.</p>' : '');
     el.innerHTML = h;
     var re = function () { SVO.sel = {}; svoDraw(); };
+    var exC = $('#svoExclChk'); if (exC) exC.onchange = function (e) { SVO.f.excl = e.target.checked; try { localStorage.setItem('dm.svo.excl', e.target.checked ? '1' : ''); } catch (x) { } re(); };
+    var exU = $('#svoExclUp'); if (exU) exU.onclick = function () { var fi = $('#svoExclF'); if (fi) fi.click(); };
+    var exF = $('#svoExclF'); if (exF) exF.onchange = function () { var file = exF.files && exF.files[0]; if (file) svoExclUpload(file); exF.value = ''; };
+    var exClr = $('#svoExclClr'); if (exClr) exClr.onclick = svoExclClear;
     $('#svoType').onchange = function (e) { SVO.f.type = e.target.value; re(); }; $('#svoTr').onchange = function (e) { SVO.f.trade = e.target.value; re(); };
     $('#svoSt').onchange = function (e) { SVO.f.st = e.target.value; re(); }; $('#svoOw').onchange = function (e) { SVO.f.own = e.target.value; re(); }; $('#svoMx').onchange = function (e) { SVO.f.mx = e.target.value; re(); }; $('#svoRv').onchange = function (e) { SVO.f.rv = e.target.value; re(); };
     var rdd = $('#svoRvDay'); if (rdd) rdd.onchange = function (e) { SVO.f.rvday = e.target.value; re(); };
@@ -3762,7 +3797,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.28';
+  var DM_VER = 'v5.30';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -9106,11 +9141,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
 
   var themeOn = false;
   async function boot() {
-    var _p = function () { try { return performance.now(); } catch (e) { return Date.now(); } };
-    var _t0 = _p(); prepare(); var _t1 = _p(); shell(); render(); var _t2 = _p();
-    try { console.log('[DM perf] prepare=' + Math.round(_t1 - _t0) + 'ms firstRender=' + Math.round(_t2 - _t1) + 'ms tab=' + tab + ' | CM=' + (CM ? CM.length : 0) + ' PPM=' + (PPM ? PPM.length : 0) + ' reports=' + ((RAW.reports || []).length) + ' svs=' + (RAW.svs ? Object.keys(RAW.svs).length : 0) + ' snapshots=' + ((RAW.snapshots || []).length) + ' wo=' + ((RAW.wo || []).length) + ' scope=' + ((RAW.scope || []).length)); } catch (e) { }
-    if (!themeOn) { themeWatch(); themeOn = true; }
-    if (CLOUD) { ADMIN = ROLE === 'admin'; var _r0 = _p(); try { await rmStart(); } catch (e) { RM_ERR = 'RM works could not start.'; } var _r1 = _p(); drawTabs(); render(); var _r2 = _p(); try { console.log('[DM perf] rmStart=' + Math.round(_r1 - _r0) + 'ms secondRender=' + Math.round(_r2 - _r1) + 'ms RMS=' + (typeof RMS !== 'undefined' && RMS ? Object.keys(RMS).length : 0)); } catch (e) { } if (window.DM_CLOUD.afterShell) window.DM_CLOUD.afterShell(); return; }
+    prepare(); shell(); render(); if (!themeOn) { themeWatch(); themeOn = true; }
+    if (CLOUD) { ADMIN = ROLE === 'admin'; try { await rmStart(); } catch (e) { RM_ERR = 'RM works could not start.'; } drawTabs(); render(); if (window.DM_CLOUD.afterShell) window.DM_CLOUD.afterShell(); return; }
     if (DEV) { if (RAW.edition === 'admin' || RAW.edition === 'operator') { ADMIN = true; } await meInit(); if (/devadmin/.test(location.hash)) ADMIN = true; await rmStart(); await permStart(); drawTabs(); render(); return; }
     try {
       var results = await Promise.all([claude.use('user'), claude.use('artifact'), claude.use('downloads')]);
