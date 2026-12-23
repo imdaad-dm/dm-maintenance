@@ -3392,7 +3392,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       await svcLoadSqm();   // make sure the by-area materials catalogue is current
       var r = await svoFullRow(sr);
       if (r.status !== 'signed') return svToast('Only a signed (completed) report can be edited.', true);
-      SVE = { sr: sr, data: JSON.parse(JSON.stringify(r.data || {})), matMode: 'boq', el: null, onDone: onDone || null };
+      SVE = { sr: sr, data: JSON.parse(JSON.stringify(r.data || {})), matMode: 'boq', el: null, onDone: onDone || null, isPdf: (r.prepared_name === 'Converted from email PDF') };
       SVE.data.lines = SVE.data.lines || []; SVE.data.mats = SVE.data.mats || [];
       if (!SVE.data.lines.length) SVE.data.lines.push({ d: '' });
       var ov = document.createElement('div'); ov.className = 'sv-ov svc-ov2'; ov.style.zIndex = '9600'; ov.innerHTML = '<div class="sv-sh" role="dialog" aria-modal="true" id="svoEdSh"></div>'; (document.fullscreenElement || document.body).appendChild(ov); document.body.style.overflow = 'hidden';   // inside the fullscreen element when the review is full screen, else on body
@@ -3408,6 +3408,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     svcAll('[data-edmq]').forEach(function (inp) { var i = +inp.getAttribute('data-edmq'); if (d.mats[i]) d.mats[i].q = Math.max(0, +inp.value || 0); });
     var g = function (id) { var e = document.getElementById(id); return e ? e.value : undefined; };
     var t = g('svoEdTeam'); if (t !== undefined) d.team = t; var fr = g('svoEdFrom'); if (fr !== undefined) d.from = fr; var to = g('svoEdTo'); if (to !== undefined) d.to = to;
+    if (SVE.isPdf) { var fc = g('svoEdFac'); if (fc !== undefined) d.facility = fc; var zn = g('svoEdZn'); if (zn !== undefined) d.zone = zn; var wo = g('svoEdWo'); if (wo !== undefined) d.wo = wo; var lc = g('svoEdLoc'); if (lc !== undefined) d.loc = lc; var rd = g('svoEdRd'); if (rd !== undefined) d.rdate = rd; var rt = g('svoEdRt'); if (rt !== undefined) d.rtime = rt; }
   }
   function svoEdDraw() {
     if (!SVE) return; var d = SVE.data, sh = document.getElementById('svoEdSh'); if (!sh) return;
@@ -3416,6 +3417,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var mm = SVE.matMode;
     var h = '<div class="svc-top"><button class="svc-x" id="svoEdX" aria-label="Close">✕</button><b>Edit report — SR ' + esc(SVE.sr) + '</b></div>' +
       '<div class="svc-body"><div class="svc-card" style="background:#eef6ff;border-color:#bcdcff"><div class="sv-hint" style="margin:0">The <b>signatures, photos and customer feedback are kept as they are</b>. You are only correcting the report content. Saving re-approves it under your name.</div></div>' +
+      // report header — editable only for reports converted from an email PDF (the header was read from the PDF and may need fixing)
+      (SVE.isPdf ? '<section class="svc-card"><h4>Report header <span class="svc-opt">read from the PDF — correct if wrong</span></h4><div class="svc-grid"><div class="svc-f"><label for="svoEdFac">Facility name</label><input id="svoEdFac" class="svc-inp" value="' + esc(d.facility || '') + '"></div><div class="svc-f half"><label for="svoEdZn">Facility zone</label><input id="svoEdZn" class="svc-inp" value="' + esc(d.zone || '') + '"></div><div class="svc-f half"><label for="svoEdWo">WO number</label><input id="svoEdWo" class="svc-inp" value="' + esc(d.wo || '') + '"></div></div><div class="svc-grid" style="margin-top:6px"><div class="svc-f"><label for="svoEdLoc">Equipment / Location</label><input id="svoEdLoc" class="svc-inp" value="' + esc(d.loc || '') + '"></div></div><div class="svc-grid" style="margin-top:6px"><div class="svc-f half"><label for="svoEdRd">Reported date</label><input id="svoEdRd" class="svc-inp" value="' + esc(d.rdate || '') + '"></div><div class="svc-f half"><label for="svoEdRt">Reported time</label><input id="svoEdRt" class="svc-inp" value="' + esc(d.rtime || '') + '"></div></div></section>' : '') +
       // job description
       '<section class="svc-card"><h4>Description of service</h4>' + d.lines.slice(0, 3).map(function (x, i) { return '<div class="svc-grid" style="margin-bottom:6px"><input class="svc-inp" data-edl="' + i + '" value="' + esc(x.d || '') + '" placeholder="Describe the work done" style="flex:1">' + (d.lines.length > 1 ? '<button class="btn xs danger" data-edlx="' + i + '" aria-label="Remove">✕</button>' : '') + '</div>'; }).join('') + (d.lines.length < 3 ? '<button class="sv-link" id="svoEdAddLn">+ Add line</button>' : '') + '</section>' +
       // materials
@@ -3757,7 +3760,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.22';
+  var DM_VER = 'v5.23';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
