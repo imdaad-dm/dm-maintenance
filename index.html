@@ -1589,7 +1589,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     if (SV.busy[row.id]) return; SV.busy[row.id] = true; svList();
     var msg, bad = false;
     try { var res = await sb.rpc(fn, args); if (res.error) throw res.error; if (res.data && typeof res.data === 'object' && !Array.isArray(res.data)) row.rm = res.data; msg = 'Saved — SR ' + row.id + ': ' + okMsg; }
-    catch (e) { msg = 'Not saved: ' + String((e && e.message) || e).replace(/^RM:\s*/, ''); bad = true; }
+    catch (e) {
+      var em = String((e && e.message) || e); msg = 'Not saved: ' + em.replace(/^RM:\s*/, ''); bad = true;
+      // the SR changed on the server since the list loaded (closed in a tracker update, or transferred) — refresh so the stale card is corrected
+      if (/not your open SR|not open|no longer/i.test(em)) { try { SV.rows = await rpcAll('my_works'); SV.rows.forEach(function (x) { x.rd = +x.rd; x.pr = +x.pr || 0; }); msg = 'SR ' + row.id + ' is no longer open or was moved to another supervisor — the list has been refreshed.'; } catch (x) { } }
+    }
     SV.busy[row.id] = false; var y = window.scrollY; svDraw(); window.scrollTo(0, y); svToast(msg, bad);
     return !bad;
   }
@@ -3753,7 +3757,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.21';
+  var DM_VER = 'v5.22';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
