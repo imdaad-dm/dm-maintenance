@@ -1956,7 +1956,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       '<div id="mailCt" class="mail-ct"></div><h3 style="margin-top:16px">Invite by email</h3><p>The person receives an email link. After clicking it they choose their own password, then sign in with email and password every time.</p><form id="invU" class="form"><div class="f"><label for="ivN">Full name</label><input id="ivN" required></div><div class="f"><label for="ivE">Email</label><input id="ivE" type="email" required></div><div class="f"><label for="ivR">Role</label><select id="ivR">' + ROLES.map(function (r) { return '<option value="' + r[0] + '"' + (r[0] === 'dm_engineer' ? ' selected' : '') + '>' + esc(r[1]) + '</option>'; }).join('') + '</select></div><div class="f full"><button class="btn primary" type="submit">Send invitation</button></div></form>' +
       '<details style="margin-top:10px"><summary>Or create the account with a temporary password (no email — no limit)</summary><p>No email is sent, so you can add as many accounts as you need. Give the person the portal link and the temporary password yourself; at first sign-in they choose their own password.</p><form id="addU" class="form"><div class="f"><label for="auN">Full name</label><input id="auN" required></div><div class="f"><label for="auE">Email</label><input id="auE" type="email" required></div><div class="f"><label for="auP">Temporary password</label><input id="auP" type="text" minlength="8" required></div><div class="f"><label for="auR">Role</label><select id="auR">' + ROLES.map(function (r) { return '<option value="' + r[0] + '"' + (r[0] === 'dm_engineer' ? ' selected' : '') + '>' + esc(r[1]) + '</option>'; }).join('') + '</select></div><div class="f full"><button class="btn" type="submit">Create account</button></div></form></details>' +
       '<div class="status" id="stU"></div>', 'wide') +
-      h.panel('Storage used', 'free limits of the database and photo storage', '<p>How much of the free space is used. Figures are read live when you open this page or press <b>Refresh</b>.</p><div id="stoT"><div class="notice">Loading…</div></div><div style="margin-top:10px"><button class="btn" id="stoR">Refresh</button> <a class="btn" href="https://supabase.com/dashboard/project/' + esc(String(CONF.url || '').replace(/^https:\/\//, '').split('.')[0]) + '/settings/billing/usage" target="_blank" rel="noopener">Supabase usage page (data transfer)</a></div><div class="status" id="stSto"></div>', 'wide') +
+      h.panel('Storage used', 'free limits of the database and photo storage', '<p>How much of the free space is used. Figures are read live when you open this page or press <b>Refresh</b>.</p><div id="stoT"><div class="notice">Loading…</div></div><div style="margin-top:10px"><button class="btn" id="stoR">Refresh</button> <a class="btn" href="https://supabase.com/dashboard/project/' + esc(String(CONF.url || '').replace(/^https:\/\//, '').split('.')[0]) + '/settings/billing/usage" target="_blank" rel="noopener">Supabase usage page (data transfer)</a> <button class="btn" id="stoCors" title="One time: lets the browser download photos and report PDFs straight from Backblaze instead of through Supabase. Cuts Supabase data transfer (Egress). Run once after deploying the latest photos function.">⚡ Enable direct downloads (saves Supabase transfer)</button></div><div class="status" id="stSto"></div>', 'wide') +
       h.panel('Work photo clean-up', 'keeps photo storage under the free 1 GB', '<p>Once a day, photos <b>older than the number of days below</b> are deleted automatically, but only when their SR is <b>no longer open</b> (closed in Maximo or removed from the tracker). Photos of open SRs are never deleted. The records (who, when, what) are kept; only the image files are removed.</p>' +
         '<div class="form"><div class="f"><label for="pkDays">Keep photos for (days)</label><input id="pkDays" type="number" min="7" max="3650" value="' + keepDays() + '"></div><div class="f full"><button class="btn" id="pkSave">Save</button> <button class="btn" id="pkRun">Run clean-up now</button></div></div>' +
         '<p class="muted">Last run: ' + esc((cfg.photoPurge && cfg.photoPurge.day) || 'not yet') + (cfg.photoPurge ? ' · removed ' + cfg.photoPurge.removed + ' · total removed ' + cfg.photoPurge.total : '') + '</p><div class="status" id="stPk"></div>', 'wide') +
@@ -2091,6 +2091,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     }
     drawStorage();
     if ($('#stoR')) $('#stoR').onclick = drawStorage;
+    if ($('#stoCors')) $('#stoCors').onclick = async function () { var b = this; b.disabled = true; H().setSt('stSto', 'Enabling direct downloads on Backblaze…'); try { await phPost('a=cors', '{}'); H().setSt('stSto', 'Done. The browser now downloads photos and PDFs straight from Backblaze (less Supabase data transfer). Downloads still fall back to Supabase automatically if a network blocks Backblaze.', 'ok'); } catch (e) { H().setSt('stSto', /Unknown action/i.test(e.message || '') ? 'Deploy the latest photos function first, then try again.' : (e.message || String(e)), 'err'); } b.disabled = false; };
     function tmpClient() { return (window.__DM_FAKE_SB) || supabase.createClient(CONF.url, CONF.key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'dm-portal-invite' } }); }
     function portalUrl() { if (location.protocol === 'file:') throw new Error('Invitations need the portal to be opened from its web address (for example https://dm-maintenance.pages.dev), so the email link can bring the person back to it.'); return location.origin + location.pathname; }
     async function prepareInvite(email, name, role) {
@@ -2240,7 +2241,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   async function photoUrls(paths) {
     var need = paths.filter(function (p) { var c = PH_CACHE[p]; return !c || c.t < Date.now() - 12 * 3600000; });   // links stay the same for the day
     var nb = need.filter(function (p) { return /^b2:/.test(p); }); need = need.filter(function (p) { return !/^b2:/.test(p); });
-    if (nb.length) { try { for (var q = 0; q < nb.length; q += 300) { var sj = await phPost('a=sign', JSON.stringify({ paths: nb.slice(q, q + 300) })); Object.keys(sj.urls || {}).forEach(function (k) { PH_CACHE[k] = { u: viaRoute(sj.urls[k]), t: Date.now() }; }); } } catch (e) { } }
+    if (nb.length) { try { for (var q = 0; q < nb.length; q += 300) { var sj = await phPost('a=sign', JSON.stringify({ paths: nb.slice(q, q + 300) })); var dir = sj.direct || {}; Object.keys(sj.urls || {}).forEach(function (k) { PH_CACHE[k] = { u: viaRoute(sj.urls[k]), d: dir[k] || '', t: Date.now() }; }); } } catch (e) { } }
     if (need.length) { var r = await sb.storage.from('rm-photos').createSignedUrls(need, 86400); if (!r.error) (r.data || []).forEach(function (x) { if (x.signedUrl) PH_CACHE[x.path] = { u: x.signedUrl, t: Date.now() }; }); }
     var out = {}; paths.forEach(function (p) { if (PH_CACHE[p]) out[p] = PH_CACHE[p].u; }); return out;
   }
@@ -2274,7 +2275,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     for (var j = 0; j < ks.length; j += 300) Object.assign(urls, await photoUrls(ks.slice(j, j + 300).map(function (k) { return first[k]; })));
     var idx = 0, done = 0;
     async function shrink(blob) { var bmp = await createImageBitmap(blob), k = Math.min(1, 800 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); return { b64: c.toDataURL('image/jpeg', 0.8).split(',')[1], w: c.width, h: c.height }; }
-    async function worker() { while (idx < ks.length) { var sr = ks[idx++], u = urls[first[sr]]; try { if (u) { var rs = await fetch(u); if (rs.ok) out[sr] = await shrink(await rs.blob()); } } catch (e) { } done++; if (onp) onp(done, ks.length); } }
+    async function worker() { while (idx < ks.length) { var sr = ks[idx++]; try { if (urls[first[sr]]) out[sr] = await shrink(await phBlob(first[sr])); } catch (e) { } done++; if (onp) onp(done, ks.length); } }
     await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
     return out;
   }
@@ -2990,7 +2991,13 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     svcAll('[data-phe]').forEach(function (b) { b.onclick = function () { keep(); var k = b.getAttribute('data-phe'); svcEditor(F.ph[k], function (blob) { F.ph[k] = { blob: blob }; svcForm(); }); }; });
     svcAll('[data-mx]').forEach(function (b) { b.onclick = function () { keep(); svcMxChooser(b.getAttribute('data-mx')); }; });
   }
-  async function svcFetchBlob(path) { var u = (await photoUrls([path]))[path]; if (!u) throw new Error('Photo link not available'); var r = await fetch(u); if (!r.ok) throw new Error('Photo not found (' + r.status + ')'); return await r.blob(); }
+  // fetch a stored file as a blob, trying the direct Backblaze link first (no Supabase egress) then the edge link
+  async function phBlob(path) {
+    await photoUrls([path]); var c = PH_CACHE[path]; if (!c) throw new Error('Photo link not available');
+    if (c.d) { try { var rd = await fetch(c.d); if (rd.ok) return await rd.blob(); } catch (e) { } }
+    var r = await fetch(c.u); if (!r.ok) throw new Error('Photo not found (' + r.status + ')'); return await r.blob();
+  }
+  async function svcFetchBlob(path) { return await phBlob(path); }
   async function svcPickMx(path, silent, kind) {
     var F = SVC.F; kind = kind || 'before';
     try {
@@ -3734,8 +3741,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     } catch (e) { return ''; }
   }
   async function svcDataUrls(paths) {
-    paths = paths.filter(Boolean); var u = paths.length ? await photoUrls(paths) : {}, out = {};
-    await Promise.all(paths.map(async function (p) { try { var d = await dmImgToData(u[p]); if (!d) d = await dmFetchData(u[p]); if (d) out[p] = d; } catch (e) { } }));
+    paths = paths.filter(Boolean); if (paths.length) await photoUrls(paths); var out = {};
+    await Promise.all(paths.map(async function (p) {
+      var c = PH_CACHE[p] || {}, cands = [c.d, c.u].filter(Boolean);   // direct Backblaze first, edge link as fallback
+      for (var i = 0; i < cands.length; i++) { try { var d = await dmImgToData(cands[i]); if (!d) d = await dmFetchData(cands[i]); if (d) { out[p] = d; break; } } catch (e) { } }
+    }));
     return out;
   }
   function svcSupSig(r) { return r.sup_sig || (SVO.sig && SVO.sig[r.uid]) || null; }
@@ -3815,7 +3825,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.31';
+  var DM_VER = 'v5.32';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5001,6 +5011,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   async function rvPdfBlob(path) {
     var why = '';
+    // 1) direct Backblaze link (no Supabase egress)
+    try { await photoUrls([path]); var cd = PH_CACHE[path]; if (cd && cd.d) { var rb = await fetch(cd.d); if (rb.ok) return await rb.blob(); why = 'b2 ' + rb.status; } } catch (e) { why = e.message || String(e); }
     for (var k = 0; k < 2; k++) {
       try { var su = await rvPdfUrl(path); if (su) { var r0 = await fetch(su); if (r0.ok) return await r0.blob(); why = 'link ' + r0.status; } else why = 'no link'; } catch (e) { why = e.message || String(e); }
       try {
