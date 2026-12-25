@@ -2733,6 +2733,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     ph.after = await svcUploadItem(sr, 'after', ph.after);
     for (var i = 0; i < (ph.extra || []).length; i++) ph.extra[i] = await svcUploadItem(sr, 'extra', ph.extra[i]);
     await svcLocalPut(l);   // keep the paths even if the next step fails
+    if (l.data && l.data.mats) { try { await svcCatalog(); } catch (e) { } svcBanFix(l.data.mats); }   // never save a banned BOQ code — substitute it
     var r = await sb.rpc('svc_save', { p_sr: sr, p_data: l.data, p_photos: svcPhotosOut(ph), p_status: l.status });
     if (r.error) throw r.error;
     var c = l.data.cust || {}, ic = (l.info && l.info.cust) || {};
@@ -3060,16 +3061,32 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     draw();
   }
 
+  // banned BOQ codes and their replacement — supervisors/engineers cannot use these; if any report/catalogue still has one it is substituted
+  var BOQ_BAN = { '3482': '3284', '3286': '3284', '3485': '3287' };
+  function boqBanned(line) { return !!BOQ_BAN[String(line == null ? '' : line)]; }
+  function boqNotBanned(x) { return !BOQ_BAN[String(x.line)]; }
+  // substitute any banned code in a materials list [{line,d,q,u,c}] with its replacement, pulling the new description/cost/unit from the BOQ
+  function svcBanFix(mats) {
+    if (!mats || !mats.length) return mats;
+    var byLine = {}; (SVC.cat || []).forEach(function (x) { byLine[String(x.line)] = x; });
+    mats.forEach(function (m) {
+      var rep = BOQ_BAN[String(m.line)]; if (!rep) return;
+      m.line = rep; var info = byLine[rep];
+      if (info) { m.d = info.descr || m.d; if (info.unit) m.u = info.unit; if (info.cost != null) m.c = +info.cost; }
+    });
+    return mats;
+  }
   // step 3: materials from the BOQ list
   async function svcCatalog() {
     if (SVC.cat) return SVC.cat;
-    var c = await svcKv('cat3'); if (c && c.rows && c.rows.length && Date.now() - c.at < 7 * 864e5) return (SVC.cat = c.rows);
+    var c = await svcKv('cat3'); if (c && c.rows && c.rows.length && Date.now() - c.at < 7 * 864e5) return (SVC.cat = c.rows.filter(boqNotBanned));
     try {
       var rows = [];
       var cols = 'line,item,descr,cat,btype,cost,unit';
       for (var f = 0; ; f += 1000) { var r = await sb.from('mat_catalog').select(cols).order('line').range(f, f + 999); if (r.error && cols.indexOf('unit') > 0) { cols = 'line,item,descr,cat,btype,cost'; f -= 1000; continue; } if (r.error && cols.indexOf('cost') > 0) { cols = 'line,item,descr,cat,btype'; f -= 1000; continue; } if (r.error) throw r.error; rows = rows.concat(r.data || []); if ((r.data || []).length < 1000) break; }
+      rows = rows.filter(boqNotBanned);   // banned codes never appear in the BOQ search
       rows.forEach(function (x) { x.u = String(x.descr || '').toUpperCase(); }); svcKv('cat3', { at: Date.now(), rows: rows }); return (SVC.cat = rows);
-    } catch (e) { if (c && c.rows) return (SVC.cat = c.rows); throw e; }
+    } catch (e) { if (c && c.rows) return (SVC.cat = c.rows.filter(boqNotBanned)); throw e; }
   }
   function svcMatInfo(un, c) { return (un || c != null) ? '<span class="svc-minfo">' + (un ? '<i>Unit</i> ' + esc(un) : '') + (c != null && c !== '' ? (un ? ' · ' : '') + '<i>Unit cost</i> AED ' + (+c).toFixed(2) : '') + '</span>' : ''; }
   // BOQ catalogue as a lookup by line code (for the dashboard By-area materials editor): { line: { descr, cost, unit } }
@@ -3489,6 +3506,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   async function svoEdSave() {
     if (!SVE) return; svoEdRead();
+    svcBanFix(SVE.data.mats);   // substitute any banned BOQ code before saving
     SVE.data.mats = SVE.data.mats.filter(function (x) { return (+x.q || 0) > 0 && String(x.d || '').trim(); });
     SVE.data.lines = SVE.data.lines.filter(function (x, i) { return String(x.d || '').trim() || i === 0; });
     var btn = document.getElementById('svoEdSave'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
@@ -3797,7 +3815,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.30';
+  var DM_VER = 'v5.31';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5316,6 +5334,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       var pre = await rvPdfDraft(blob, sr, function (t) { setMsg('rvSt3', t); });
       pre.data = pre.data || {};
       var tk = rvTrk(sr); if (tk) { if (!pre.data.wo && tk.wo) pre.data.wo = tk.wo; if (!pre.data.zone && tk.fz) pre.data.zone = tk.fz; if (!pre.data.loc && tk.locd) pre.data.loc = String(tk.locd).replace(/_/g, ' · '); }   // fill missing header bits from the tracker
+      if (pre.data.mats) { try { await svcCatalog(); } catch (e) { } svcBanFix(pre.data.mats); }   // substitute any banned BOQ code from the PDF
       var sig = await rvPdfSigs(blob, sr, function (t) { setMsg('rvSt3', t); });
       if (sig.teamName) pre.data.team = sig.teamName;   // keep the team member's typed name next to the team signature
       var cust = { name: sig.custName || '', designation: sig.custDesig || '', sig: sig.cust || null, method: 'onsite' };
