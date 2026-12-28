@@ -2738,15 +2738,30 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var up = await phPost('a=svcup&sr=' + encodeURIComponent(sr) + '&kind=' + kind, it.blob, 'image/jpeg');
     return { path: up.path };
   }
-  function svcPhotosOut(ph) { return { before: ph.before && ph.before.path || null, after: ph.after && ph.after.path || null, extra: (ph.extra || []).map(function (x) { return x.path; }).filter(Boolean) }; }
-  function svcPhIn(p) { p = p || {}; return { before: p.before ? { path: p.before } : null, after: p.after ? { path: p.after } : null, extra: (p.extra || []).map(function (x) { return { path: x }; }) }; }
+  var SVC_PH_MIN = 2, SVC_PH_MAX = 12;   // new reports (pv2): Before/During/After columns, min 2 each, up to 12 each
+  function svcIsPv2Ph(ph) { return !!(ph && Array.isArray(ph.before)); }
+  function svcIsPv2Saved(p) { return !!(p && (Array.isArray(p.before) || p.during != null)); }
+  function svcPhotosOut(ph) {
+    if (svcIsPv2Ph(ph)) { var col = function (a) { return (a || []).map(function (x) { return x && x.path; }).filter(Boolean); }; return { pv: 2, before: col(ph.before), during: col(ph.during), after: col(ph.after) }; }
+    return { before: ph.before && ph.before.path || null, after: ph.after && ph.after.path || null, extra: (ph.extra || []).map(function (x) { return x.path; }).filter(Boolean) };
+  }
+  function svcPhIn(p) {
+    p = p || {};
+    if (svcIsPv2Saved(p)) { var col = function (a) { return (a || []).map(function (x) { return { path: x }; }); }; return { before: col(p.before), during: col(p.during), after: col(p.after) }; }
+    return { before: p.before ? { path: p.before } : null, after: p.after ? { path: p.after } : null, extra: (p.extra || []).map(function (x) { return { path: x }; }) };
+  }
   async function svcSync(sr) {
     var l = SVC.local[sr]; if (!l || !l.dirty) return true;
     if (!(await phB2())) throw new Error('Photo storage is not set up (photos server).');
     var ph = l.ph;
-    ph.before = await svcUploadItem(sr, 'before', ph.before);
-    ph.after = await svcUploadItem(sr, 'after', ph.after);
-    for (var i = 0; i < (ph.extra || []).length; i++) ph.extra[i] = await svcUploadItem(sr, 'extra', ph.extra[i]);
+    if (svcIsPv2Ph(ph)) {
+      var cols = ['before', 'during', 'after'];
+      for (var ci = 0; ci < cols.length; ci++) { var arr = ph[cols[ci]] || []; for (var k = 0; k < arr.length; k++) arr[k] = await svcUploadItem(sr, cols[ci], arr[k]); }
+    } else {
+      ph.before = await svcUploadItem(sr, 'before', ph.before);
+      ph.after = await svcUploadItem(sr, 'after', ph.after);
+      for (var i = 0; i < (ph.extra || []).length; i++) ph.extra[i] = await svcUploadItem(sr, 'extra', ph.extra[i]);
+    }
     await svcLocalPut(l);   // keep the paths even if the next step fails
     if (l.data && l.data.mats) { try { await svcCatalog(); } catch (e) { } svcBanFix(l.data.mats); }   // never save a banned BOQ code — substitute it
     var r = await sb.rpc('svc_save', { p_sr: sr, p_data: l.data, p_photos: svcPhotosOut(ph), p_status: l.status });
@@ -2785,7 +2800,9 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   function svcMissing(d, ph) {
     var m = []; d = d || {}; ph = ph || {};
     if (!(d.lines || []).some(function (x) { return String(x.d || '').trim(); })) m.push('job description');
-    if (!ph.after) m.push('after photo');
+    if (svcIsPv2Ph(ph)) {
+      [['before', 'Before'], ['during', 'During'], ['after', 'After']].forEach(function (c) { if ((ph[c[0]] || []).length < SVC_PH_MIN) m.push(SVC_PH_MIN + ' ' + c[1] + ' photos'); });
+    } else if (!ph.after) m.push('after photo');
     if (!(d.techs || []).length) m.push('technician');
     if (!(d.cust && String(d.cust.name || '').trim())) m.push('customer name');
     if (!isTeam() && !(SVC.set && SVC.set.sig_path)) m.push('your signature (⚙ Settings)');
@@ -2886,7 +2903,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   function svcNew(info) {
     var now = new Date(), c = info.cust || {};
-    return { v: 1, wo: info.wo || '', facility: 'DM / FMC', zone: info.fz || info.zn || '', loc: svcLocTxt(info), lockey: info.lockey || '',
+    return { v: 1, pv: 2, wo: info.wo || '', facility: 'DM / FMC', zone: info.fz || info.zn || '', loc: svcLocTxt(info), lockey: info.lockey || '',
       rdate: svcDate(info.rd), rtime: svcTimeOf(info.rd), cat: svcCatOf(info), pri: svcPriOf(info.pr), rby: info.rbn || '', phone: c.phone || '',
       from: svcFromDefault(info, now), to: svcDT(now), lines: [{ d: info.sum || '' }], mats: [], techs: [],
       team: (SVC.set && SVC.set.sig_name) || profile.full_name || '',
@@ -2897,9 +2914,10 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     try {
       if (o.loc) F = { sr: sr, info: o.loc.info || {}, data: svcClone(o.loc.data), ph: o.loc.ph || { extra: [] }, status: o.loc.status };
       else if (o.srv) { var inf = SVC.info[sr]; if (!inf) { try { inf = await svcInfo(sr); } catch (e) { inf = { mxphotos: [], lockey: (o.srv.data || {}).lockey, cust: (o.srv.data || {}).cust }; } } F = { sr: sr, info: inf, data: svcClone(o.srv.data), ph: svcPhIn(o.srv.photos), status: o.srv.status === 'draft' ? 'draft' : 'ready' }; }
-      else { var info = await svcInfo(sr); F = { sr: sr, info: info, data: svcNew(info), ph: { before: null, after: null, extra: [] }, status: 'draft', fresh: true }; }
+      else { var info = await svcInfo(sr); F = { sr: sr, info: info, data: svcNew(info), ph: { before: [], during: [], after: [] }, status: 'draft', fresh: true }; }
     } catch (e) { svToast('Could not open SR ' + sr + ': ' + (e.message || e) + (navigator.onLine === false ? ' — a new report needs network once.' : ''), true); return; }
-    F.ph.extra = F.ph.extra || [];
+    if (svcIsPv2Ph(F.ph)) { F.ph.before = F.ph.before || []; F.ph.during = F.ph.during || []; F.ph.after = F.ph.after || []; }
+    else F.ph.extra = F.ph.extra || [];
     if (F.data && F.data.fromPdf && !F.data.pdfMerged) F.data = svcPdfMerge(svcNew(F.info || {}), F.data);
     if (F.fresh && !VIEW) { try { var pf = await sb.rpc('ext_prefill', { p_sr: String(sr) }); var pd = !pf.error && pf.data; if (pd && pd.data) { F.data = svcPdfMerge(F.data, pd.data); var pp = pd.photos || {}; if (pp.before) F.ph.before = { path: pp.before }; if (pp.after) F.ph.after = { path: pp.after }; (pp.extra || []).slice(0, SVC_MAXEXTRA).forEach(function (p) { F.ph.extra.push({ path: p }); }); if (pd.note) svToast('Filled in from the email report. Engineer\'s note: ' + pd.note); } } catch (e) { } }
     var rw = SV.rwMap && SV.rwMap[sr]; if (rw && !svRwDone(rw)) { if (!F.ph.before && rw.before) F.ph.before = { path: rw.before }; if (!F.ph.after && rw.after) F.ph.after = { path: rw.after }; F.data.rework = rw.memo || 'Rework'; }
@@ -2975,19 +2993,33 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       '<label class="sv-b">🖼 Gallery<input type="file" accept="image/*" data-phf="' + kind + '" hidden></label>' +
       (it ? '<button class="sv-b" data-phe="' + kind + '">✎ Rotate / crop</button>' : '') + '</div></div></section>';
   }
+  // new reports (pv2): a Before / During / After column, each a set of photos (min 2)
+  function svcPhCol(F, col, title) {
+    var arr = F.ph[col] || [], candN = svcCandN(F);
+    return '<section class="svc-card"><h4>' + title + ' <span class="svc-opt">at least ' + SVC_PH_MIN + '</span></h4>' +
+      '<div class="sv-th">' + arr.map(function (x, i) { return '<span class="sv-tm"><img data-phk="' + col + '" data-phi="' + i + '" alt="' + esc(title) + ' photo ' + (i + 1) + '"><button data-colx="' + col + '" data-coli="' + i + '" aria-label="Remove photo">✕</button></span>'; }).join('') + '</div>' +
+      (arr.length < SVC_PH_MAX ? '<div class="svc-phb" style="margin-top:8px">' + (candN ? '<button class="sv-b" data-mxcol="' + col + '">🗂 Choose photo (' + candN + ')</button>' : '') +
+        '<label class="sv-b">📷 Camera<input type="file" accept="image/*" capture="environment" data-phcf="' + col + '" multiple hidden></label>' +
+        '<label class="sv-b">🖼 Gallery<input type="file" accept="image/*" data-phcf="' + col + '" multiple hidden></label></div>' : '') +
+      (arr.length < SVC_PH_MIN ? '<div class="sv-hint">Add at least ' + SVC_PH_MIN + ' photos (' + arr.length + '/' + SVC_PH_MIN + ').</div>' : '') + '</section>';
+  }
   function svcS2(F) {
     var d = F.data, lines = (d.lines && d.lines.length ? d.lines : [{ d: '' }]);
     var h = '<section class="svc-card"><h4>Description of service <span class="svc-auto">AUTO</span></h4>' + lines.map(function (x, i) {
       return '<div class="svc-line"><span class="svc-n">' + (i + 1) + '</span><textarea data-ln="' + i + '" rows="2" aria-label="Description line ' + (i + 1) + '">' + esc(x.d || '') + '</textarea><span class="svc-done">Completed ✓</span>' + (i ? '<button class="svc-x2" data-lnx="' + i + '" aria-label="Remove line">✕</button>' : '') + '</div>';
     }).join('') + (lines.length < SVC_MAXLINES ? '<button class="sv-link" id="svcAddLn">+ Add line</button>' : '') + '</section>';
-    h += svcPhBox('before', 'Before picture', F.ph.before) + svcPhBox('after', 'After picture', F.ph.after);
-    h += '<section class="svc-card"><h4>Additional photos <span class="svc-opt">optional · up to ' + SVC_MAXEXTRA + '</span></h4><div class="sv-th">' + F.ph.extra.map(function (x, i) { return '<span class="sv-tm"><img data-phk="extra" data-phi="' + i + '" alt="Extra photo ' + (i + 1) + '"><button data-exx="' + i + '" aria-label="Remove photo">✕</button></span>'; }).join('') + '</div>' +
-      (F.ph.extra.length < SVC_MAXEXTRA ? '<div class="svc-phb" style="margin-top:8px"><label class="sv-b">📷 Camera<input type="file" accept="image/*" capture="environment" data-phf="extra" multiple hidden></label><label class="sv-b">🖼 Gallery<input type="file" accept="image/*" data-phf="extra" multiple hidden></label></div>' : '') + '</section>';
+    if (svcIsPv2Ph(F.ph)) {
+      h += svcPhCol(F, 'before', 'Before · قبل') + svcPhCol(F, 'during', 'During the work · أثناء العمل') + svcPhCol(F, 'after', 'After · بعد');
+    } else {
+      h += svcPhBox('before', 'Before picture', F.ph.before) + svcPhBox('after', 'After picture', F.ph.after);
+      h += '<section class="svc-card"><h4>Additional photos <span class="svc-opt">optional · up to ' + SVC_MAXEXTRA + '</span></h4><div class="sv-th">' + F.ph.extra.map(function (x, i) { return '<span class="sv-tm"><img data-phk="extra" data-phi="' + i + '" alt="Extra photo ' + (i + 1) + '"><button data-exx="' + i + '" aria-label="Remove photo">✕</button></span>'; }).join('') + '</div>' +
+        (F.ph.extra.length < SVC_MAXEXTRA ? '<div class="svc-phb" style="margin-top:8px"><label class="sv-b">📷 Camera<input type="file" accept="image/*" capture="environment" data-phf="extra" multiple hidden></label><label class="sv-b">🖼 Gallery<input type="file" accept="image/*" data-phf="extra" multiple hidden></label></div>' : '') + '</section>';
+    }
     return h;
   }
   async function svcImgSrc(it) { if (!it) return ''; if (it.blob) return it._u || (it._u = URL.createObjectURL(it.blob)); if (it.path) { var u = await photoUrls([it.path]); return u[it.path] || ''; } return ''; }
   function svcB2(F) {
-    svcAll('img[data-phk]').forEach(async function (img) { var k = img.getAttribute('data-phk'), it = k === 'extra' ? F.ph.extra[+img.getAttribute('data-phi')] : F.ph[k]; img.src = await svcImgSrc(it); });
+    svcAll('img[data-phk]').forEach(async function (img) { var k = img.getAttribute('data-phk'), it = img.hasAttribute('data-phi') ? (F.ph[k] || [])[+img.getAttribute('data-phi')] : F.ph[k]; img.src = await svcImgSrc(it); });
     var keep = function () { svcRead(); };
     var al = $('#svcAddLn'); if (al) al.onclick = function () { keep(); F.data.lines.push({ d: '' }); svcForm(); };
     svcAll('[data-lnx]').forEach(function (b) { b.onclick = function () { keep(); F.data.lines.splice(+b.getAttribute('data-lnx'), 1); svcForm(); }; });
@@ -3004,6 +3036,17 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     svcAll('[data-exx]').forEach(function (b) { b.onclick = function () { keep(); F.ph.extra.splice(+b.getAttribute('data-exx'), 1); svcForm(); }; });
     svcAll('[data-phe]').forEach(function (b) { b.onclick = function () { keep(); var k = b.getAttribute('data-phe'); svcEditor(F.ph[k], function (blob) { F.ph[k] = { blob: blob }; svcForm(); }); }; });
     svcAll('[data-mx]').forEach(function (b) { b.onclick = function () { keep(); svcMxChooser(b.getAttribute('data-mx')); }; });
+    // pv2 column handlers (Before / During / After, multiple photos each)
+    svcAll('[data-phcf]').forEach(function (inp) {
+      inp.onchange = async function () {
+        var col = inp.getAttribute('data-phcf'), files = Array.prototype.slice.call(inp.files || []); inp.value = ''; keep();
+        F.ph[col] = F.ph[col] || [];
+        for (var i = 0; i < files.length; i++) { try { var b = await svShrink(files[i]); if (F.ph[col].length < SVC_PH_MAX) F.ph[col].push({ blob: b }); } catch (e) { svToast(e.message, true); } }
+        svcForm();
+      };
+    });
+    svcAll('[data-colx]').forEach(function (b) { b.onclick = function () { keep(); var col = b.getAttribute('data-colx'); (F.ph[col] || []).splice(+b.getAttribute('data-coli'), 1); svcForm(); }; });
+    svcAll('[data-mxcol]').forEach(function (b) { b.onclick = function () { keep(); svcMxCol(b.getAttribute('data-mxcol')); }; });
   }
   // fetch a stored file as a blob, trying the direct Backblaze link first (no Supabase egress) then the edge link
   async function phBlob(path) {
@@ -3022,7 +3065,36 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     }
     catch (e) { if (!silent) svToast('Could not load the photo: ' + e.message, true); }
   }
+  // pv2: add a chosen Maximo/SR photo into a Before/During/After column
+  async function svcPickMxCol(path, col, silent) {
+    var F = SVC.F;
+    try {
+      var b = await svShrink(await svcFetchBlob(path)); if (SVC.F !== F) return;
+      var arr = F.ph[col] = F.ph[col] || [];
+      if (arr.length < SVC_PH_MAX && !arr.some(function (x) { return x.mx === path; })) arr.push({ blob: b, mx: path });
+      if (F.step === 2) { svcRead(); svcForm(); }
+    } catch (e) { if (!silent) svToast('Could not load the photo: ' + e.message, true); }
+  }
   function svcOverlay(html) { var ov = document.createElement('div'); ov.className = 'sv-ov svc-ov2'; ov.innerHTML = '<div class="sv-sh" role="dialog" aria-modal="true">' + html + '</div>'; document.body.appendChild(ov); return ov; }
+  // pv2: pick photos from the SR's Maximo photos into one column
+  async function svcMxCol(col) {
+    var F = SVC.F, C = F.cand || svcCand(F, null), all = C.before.concat(C.after);
+    if (!all.length) { svToast('No photos available for this SR.'); return; }
+    var urls = await photoUrls(all);
+    var title = { before: 'Before · قبل', during: 'During · أثناء', after: 'After · بعد' }[col] || col;
+    var ov = svcOverlay('<div class="sv-shh"><b>Choose photos for ' + title + ' — SR ' + esc(F.sr) + '</b><button class="sv-x" data-close="1" aria-label="Close">✕</button></div><div class="sv-hint">Tap a photo to add it to <b>' + title + '</b>. Tap again to remove it.</div><div id="svcMxG"></div><div class="svc-btn3" style="margin-top:10px"><button class="sv-b svc-pri" data-close="1">Done</button></div>');
+    var busy = false;
+    function draw() {
+      var inq = function (p) { return (F.ph[col] || []).some(function (x) { return x.mx === p; }); };
+      var full = (F.ph[col] || []).length >= SVC_PH_MAX;
+      ov.querySelector('#svcMxG').innerHTML = '<div class="svc-mxg">' + all.map(function (p, k) { var u = inq(p);
+        return '<div class="svc-mxi" style="display:flex;flex-direction:column;gap:4px;padding:4px' + (u ? ';outline:3px solid #16a34a' : '') + '"><img alt="Photo ' + (k + 1) + '" src="' + esc(urls[p] || '') + '">' + (u ? '<div style="font-size:.72rem;color:#166534;font-weight:700">✓ Added</div>' : '') +
+          '<button class="sv-b" style="padding:4px 6px;font-size:.72rem" data-mxp="' + k + '"' + (!u && full ? ' disabled' : '') + '>' + (u ? 'Remove' : '+ Add') + '</button></div>'; }).join('') + '</div>';
+      Array.prototype.forEach.call(ov.querySelectorAll('[data-mxp]'), function (b) { b.onclick = async function () { if (busy) return; busy = true; var p = all[+b.getAttribute('data-mxp')]; if (inq(p)) { F.ph[col] = (F.ph[col] || []).filter(function (x) { return x.mx !== p; }); } else { b.textContent = '…'; await svcPickMxCol(p, col, false); } busy = false; draw(); }; });
+    }
+    draw();
+    Array.prototype.forEach.call(ov.querySelectorAll('[data-close]'), function (b) { b.onclick = function () { ov.remove(); svcRead(); svcForm(); }; });
+  }
   async function svcMxChooser(want) {
     var F = SVC.F, C = F.cand || svcCand(F, null), all = C.before.map(function (p) { return { p: p, g: 'b' }; }).concat(C.after.map(function (p) { return { p: p, g: 'a' }; }));
     var urls = await photoUrls(all.map(function (x) { return x.p; }));
@@ -3109,7 +3181,9 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       rows.forEach(function (x) { x.u = String(x.descr || '').toUpperCase(); }); svcKv('cat3', { at: Date.now(), rows: rows }); return (SVC.cat = rows);
     } catch (e) { if (c && c.rows) return (SVC.cat = c.rows.filter(boqNotBanned)); throw e; }
   }
-  function svcMatInfo(un, c) { return (un || c != null) ? '<span class="svc-minfo">' + (un ? '<i>Unit</i> ' + esc(un) : '') + (c != null && c !== '' ? (un ? ' · ' : '') + '<i>Unit cost</i> AED ' + (+c).toFixed(2) : '') + '</span>' : ''; }
+  function svcMatInfo(un, c, q) { if (!(un || c != null)) return ''; var s = '<span class="svc-minfo">' + (un ? '<i>Unit</i> ' + esc(un) : ''); if (c != null && c !== '') { s += (un ? ' · ' : '') + '<i>Unit cost</i> AED ' + (+c).toFixed(2); if (q != null && q !== '' && +q) s += ' · <i>Line</i> AED ' + ((+c) * (+q)).toFixed(2); } return s + '</span>'; }
+  // total BOQ value of the selected materials — shown ONLY to the report preparer (phone + office), never printed in the report / customer link
+  function svcMatGrand(m) { var t = 0, any = false; (m || []).forEach(function (x) { if (x.c != null && x.c !== '' && +x.q) { t += (+x.c) * (+x.q); any = true; } }); return any ? '<div class="svc-minfo-tot" style="text-align:right;margin-top:8px;font-weight:600">Total materials (BOQ): AED ' + t.toFixed(2) + ' <span style="font-weight:400;opacity:.65;font-size:.85em">— for your reference only, not shown in the report</span></div>' : ''; }
   // BOQ catalogue as a lookup by line code (for the dashboard By-area materials editor): { line: { descr, cost, unit } }
   async function boqMap() { var rows = await svcCatalog(); var m = {}; (rows || []).forEach(function (x) { m[String(x.line)] = { descr: x.descr || '', cost: (x.cost == null || x.cost === '') ? null : +x.cost, unit: x.unit || '' }; }); return m; }
   function svcS3(F) {
@@ -3119,8 +3193,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       (area ? '<div class="svc-grid"><div class="svc-f"><label for="svcArT">Work type</label><select id="svcArT" class="svc-sel">' + wtypes + '</select></div>' + svcIn('svcArM', 'Area (m²)', F.areaDraft || '', { half: 1, type: 'number', mode: 'decimal' }) + '</div><button class="sv-b svc-pri" id="svcArAdd" style="width:100%;margin-top:10px;flex-direction:row">+ Add materials</button><div class="sv-hint">Adds that work type\'s materials × the area, each with its BOQ code. Do it again for another type (e.g. paint + ceramic) — all are combined.</div>'
         : '<div class="svc-search">🔍 <input id="svcMQ" type="search" placeholder="Type to search the BOQ list (e.g. LED, valve, compressor)" autocomplete="off"></div><div id="svcMR" class="svc-res"><div class="sv-hint">Loading materials list…</div></div>') + '</section>' +
       '<section class="svc-card"><h4>Selected (' + m.length + (m.length >= SVC_MAXMAT ? ' – maximum' : '') + ')</h4>' + (m.length ? m.map(function (x, i) {
-        return '<div class="svc-mrow"><span class="svc-n">' + (i + 1) + '</span><span class="svc-md">' + esc(x.d) + (x.line ? '<small> · BOQ line ' + x.line + '</small>' + svcMatInfo(x.u || '', x.c) : '<small> · <span class="svc-mtag">manual</span></small>') + '</span><span class="svc-qty"><button data-mm="' + i + '" aria-label="Less">−</button><input data-mq="' + i + '" type="number" inputmode="decimal" min="0" step="any" value="' + esc(x.q) + '" aria-label="Quantity"><button data-mp="' + i + '" aria-label="More">+</button>' + (x.u ? '<span class="svc-u">' + esc(x.u) + '</span>' : '') + '</span><button class="svc-x2" data-mx2="' + i + '" aria-label="Remove">✕</button></div>';
-      }).join('') : '<p class="sv-hint">No material yet. If no material was used, leave this empty.</p>') + '</section>';
+        return '<div class="svc-mrow"><span class="svc-n">' + (i + 1) + '</span><span class="svc-md">' + esc(x.d) + (x.line ? '<small> · BOQ line ' + x.line + '</small>' + svcMatInfo(x.u || '', x.c, x.q) : '<small> · <span class="svc-mtag">manual</span></small>') + '</span><span class="svc-qty"><button data-mm="' + i + '" aria-label="Less">−</button><input data-mq="' + i + '" type="number" inputmode="decimal" min="0" step="any" value="' + esc(x.q) + '" aria-label="Quantity"><button data-mp="' + i + '" aria-label="More">+</button>' + (x.u ? '<span class="svc-u">' + esc(x.u) + '</span>' : '') + '</span><button class="svc-x2" data-mx2="' + i + '" aria-label="Remove">✕</button></div>';
+      }).join('') + svcMatGrand(m) : '<p class="sv-hint">No material yet. If no material was used, leave this empty.</p>') + '</section>';
   }
   function svcB3(F) {
     var m = F.data.mats, q = $('#svcMQ'), res = $('#svcMR'), cat = null, use = {};
@@ -3494,7 +3568,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       '<section class="svc-card"><h4>Material used</h4><div class="svc-seg" role="tablist"><button type="button" data-edmm="boq" aria-selected="' + (mm !== 'area') + '">🔍 From BOQ list</button><button type="button" data-edmm="area" aria-selected="' + (mm === 'area') + '">📐 By area (m²)</button></div>' +
       (mm === 'area' ? '<div class="svc-grid"><div class="svc-f"><label for="svoEdArT">Work type</label><select id="svoEdArT" class="svc-sel">' + wtypes + '</select></div><div class="svc-f half"><label for="svoEdArM">Area (m²)</label><input id="svoEdArM" type="number" inputmode="decimal" class="svc-inp"></div></div><button class="sv-b svc-pri" id="svoEdArAdd" style="width:100%;margin-top:8px;flex-direction:row">+ Add materials</button>'
         : '<div class="svc-search">🔍 <input id="svoEdQ" type="search" placeholder="Search the BOQ list (e.g. paint, LED, valve)" autocomplete="off"></div><div id="svoEdRes" class="svc-res"></div>') +
-      '<div style="margin-top:10px"><b>Selected (' + d.mats.length + ')</b>' + (d.mats.length ? d.mats.map(function (x, i) { return '<div class="svc-mrow"><span class="svc-n">' + (i + 1) + '</span><span class="svc-md">' + esc(x.d) + (x.line ? '<small> · BOQ ' + esc(x.line) + '</small>' : '<small> · <span class="svc-mtag">manual</span></small>') + '</span><span class="svc-qty"><input data-edmq="' + i + '" type="number" inputmode="decimal" min="0" step="any" value="' + esc(x.q) + '" aria-label="Quantity">' + (x.u ? '<span class="svc-u">' + esc(x.u) + '</span>' : '') + '</span><button class="svc-x2" data-edmx="' + i + '" aria-label="Remove">✕</button></div>'; }).join('') : '<p class="sv-hint">No material.</p>') + '</div></section>' +
+      '<div style="margin-top:10px"><b>Selected (' + d.mats.length + ')</b>' + (d.mats.length ? d.mats.map(function (x, i) { return '<div class="svc-mrow"><span class="svc-n">' + (i + 1) + '</span><span class="svc-md">' + esc(x.d) + (x.line ? '<small> · BOQ ' + esc(x.line) + '</small>' + svcMatInfo(x.u || '', x.c, x.q) : '<small> · <span class="svc-mtag">manual</span></small>') + '</span><span class="svc-qty"><input data-edmq="' + i + '" type="number" inputmode="decimal" min="0" step="any" value="' + esc(x.q) + '" aria-label="Quantity">' + (x.u ? '<span class="svc-u">' + esc(x.u) + '</span>' : '') + '</span><button class="svc-x2" data-edmx="' + i + '" aria-label="Remove">✕</button></div>'; }).join('') + svcMatGrand(d.mats) : '<p class="sv-hint">No material.</p>') + '</div></section>' +
       // other fields
       '<section class="svc-card"><h4>Other</h4><div class="svc-grid"><div class="svc-f"><label for="svoEdTeam">Completed by team (name)</label><input id="svoEdTeam" class="svc-inp" value="' + esc(d.team || '') + '"></div></div><div class="svc-grid" style="margin-top:6px"><div class="svc-f half"><label for="svoEdFrom">Attended from</label><input id="svoEdFrom" type="datetime-local" class="svc-inp" value="' + esc(String(d.from || '').slice(0, 16)) + '"></div><div class="svc-f half"><label for="svoEdTo">Attended to</label><input id="svoEdTo" type="datetime-local" class="svc-inp" value="' + esc(String(d.to || '').slice(0, 16)) + '"></div></div></section>' +
       '</div><div class="svc-foot"><button class="btn" id="svoEdCancel">Cancel</button><button class="btn primary" id="svoEdSave">✔ Save &amp; approve</button><span class="status" id="svoEdSt"></span></div>';
@@ -3522,7 +3596,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var t = q.value.trim().toUpperCase().split(/\s+/).filter(Boolean), list;
     if (!t.length) { res.innerHTML = '<div class="sv-hint">Type at least one word to search the BOQ list.</div>'; return; }
     list = cat.filter(function (x) { return t.every(function (w) { return (x.u || String(x.descr || '').toUpperCase()).indexOf(w) >= 0 || String(x.line) === w; }); });
-    res.innerHTML = list.length ? list.slice(0, 30).map(function (x) { return '<button class="svc-ri" data-edml="' + x.line + '"><span>' + esc(x.descr) + '<small> · line ' + x.line + (x.unit ? ' · ' + esc(x.unit) : '') + '</small></span><b>+</b></button>'; }).join('') + (list.length > 30 ? '<div class="sv-hint">' + list.length + ' matches — type more.</div>' : '') : '<div class="sv-hint">Nothing found. Use Manual.</div>';
+    res.innerHTML = list.length ? list.slice(0, 30).map(function (x) { return '<button class="svc-ri" data-edml="' + x.line + '"><span>' + esc(x.descr) + '<small> · line ' + x.line + (x.unit ? ' · ' + esc(x.unit) : '') + '</small>' + svcMatInfo(x.unit || '', x.cost) + '</span><b>+</b></button>'; }).join('') + (list.length > 30 ? '<div class="sv-hint">' + list.length + ' matches — type more.</div>' : '') : '<div class="sv-hint">Nothing found. Use Manual.</div>';
     svcAll('[data-edml]').forEach(function (b) { b.onclick = function () { var l = +b.getAttribute('data-edml'), x = (SVC.cat || []).filter(function (y) { return y.line === l; })[0]; if (!x) return; svoEdRead(); var ex = SVE.data.mats.filter(function (z) { return String(z.line) === String(l); })[0]; if (ex) ex.q = (+ex.q || 0) + 1; else { if (SVE.data.mats.length >= SVC_MAXMAT) return svToast('Maximum ' + SVC_MAXMAT + ' materials.', true); SVE.data.mats.push({ line: x.line, d: x.descr, q: 1, u: x.unit || '', c: x.cost != null ? +x.cost : null }); } svoEdDraw(); svoEdSearch(); }; });
   }
   async function svoEdSave() {
@@ -3763,7 +3837,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     return out;
   }
   function svcSupSig(r) { return r.sup_sig || (SVO.sig && SVO.sig[r.uid]) || null; }
-  function svcRepPaths(r) { var p = r.photos || {}, c = r.cust || {}; return [p.before, p.after].concat(p.extra || []).concat([svcSupSig(r), c.sig]).filter(Boolean); }
+  function svcRepPaths(r) { var p = r.photos || {}, c = r.cust || {}; if (p.pv === 2 || Array.isArray(p.before)) { return [].concat(p.before || [], p.during || [], p.after || [], [svcSupSig(r), c.sig]).filter(Boolean); } return [p.before, p.after].concat(p.extra || []).concat([svcSupSig(r), c.sig]).filter(Boolean); }
   function svcTime12(s) { var m = /T(\d{2}):(\d{2})/.exec(s || ''); if (!m) return ''; var h = +m[1]; return svcPad2(((h + 11) % 12) + 1) + ':' + m[2] + (h < 12 ? ' AM' : ' PM'); }
   function svcDay(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? m[3] + '-' + SVC_MON[+m[2] - 1] + '-' + m[1] : ''; }
 
@@ -3773,6 +3847,10 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     while (lines.length < 3) lines.push(null);
     var mrows = Math.max(4, mats.length), tick = '<span class="svp-tk">✔</span>';
     var img = function (path, h) { return I[path] ? '<img src="' + I[path] + '" style="max-width:100%;max-height:' + h + 'px">' : ''; };
+    var pv2 = (p.pv === 2) || Array.isArray(p.before);   // new reports: Before / During / After columns
+    var photoTbl = pv2
+      ? '<table class="svp"><tr class="svp-hd"><td style="width:33.33%">Before Picture</td><td style="width:33.33%">During Picture</td><td style="width:33.34%">After Picture</td></tr><tr><td class="svp-pic">' + img((p.before || [])[0], 230) + '</td><td class="svp-pic">' + img((p.during || [])[0], 230) + '</td><td class="svp-pic">' + img((p.after || [])[0], 230) + '</td></tr></table>'
+      : '<table class="svp"><tr class="svp-hd"><td>Before Picture</td><td>After Picture</td></tr><tr><td class="svp-pic">' + img(p.before, 230) + '</td><td class="svp-pic">' + img(p.after, 230) + '</td></tr></table>';
     var cat = function (k) { return '<td class="svp-c">' + k + '</td><td class="svp-bx">' + (d.cat === k ? tick : '') + '</td>'; };
     var pri = function (k) { return '<td class="svp-c"><b>' + k + '</b></td><td class="svp-bx">' + (d.pri === k ? tick : '') + '</td>'; };
     var rate = function (key) { return SVC_Q.map(function (q) { return '<td class="svp-bx">' + (c[key] === q ? tick : '') + '</td>'; }).join(''); };
@@ -3792,8 +3870,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       lines.map(function (x, i) { return '<tr><td class="svp-ct">' + (i + 1) + '</td><td><span class="svp-v">' + (x ? esc(x.d) : '') + '</span></td><td class="svp-ct">' + (x && x.d ? tick : '') + '</td><td></td></tr>'; }).join('') + '</table>' +
       '<table class="svp"><tr><td colspan="3"><b>Material Used during the Service</b></td></tr><tr class="svp-hd"><td style="width:7%">Sr. No.</td><td>Material Description</td><td style="width:28%">Quantity</td></tr>' +
       Array.apply(null, Array(mrows)).map(function (_, i) { var m = mats[i]; return '<tr><td class="svp-ct">' + (i + 1) + '</td><td><span class="svp-v">' + (m ? esc(m.d) + (m.line ? ' <span style="color:#555;font-size:.9em">- ' + esc(m.line) + '</span>' : '') : '') + '</span></td><td class="svp-ct"><span class="svp-v">' + (m ? esc(m.q) + (m.u ? ' ' + esc(m.u) : '') : '') + '</span></td></tr>'; }).join('') + '</table>' +
-      '<table class="svp"><tr><td style="width:50%">Technician ID No.: <span class="svp-v">' + esc(tk[0] || '') + '</span></td><td>Technician ID No.: <span class="svp-v">' + esc(tk[1] || '') + '</span></td></tr>' +
-      '<tr class="svp-hd"><td>Before Picture</td><td>After Picture</td></tr><tr><td class="svp-pic">' + img(p.before, 230) + '</td><td class="svp-pic">' + img(p.after, 230) + '</td></tr></table>' +
+      '<table class="svp"><tr><td style="width:50%">Technician ID No.: <span class="svp-v">' + esc(tk[0] || '') + '</span></td><td>Technician ID No.: <span class="svp-v">' + esc(tk[1] || '') + '</span></td></tr></table>' + photoTbl +
       '<table class="svp"><tr><td colspan="5"><b>Customer Feedback</b><br>ملاحظات العميل</td></tr><tr class="svp-hd"><td style="width:20%"></td><td>Extremely Satisfied &nbsp; راضٍ جداً</td><td>Good &nbsp; جيد</td><td>Satisfied &nbsp; راضٍ</td><td>Poor &nbsp; سيء</td></tr>' +
       '<tr><td><b>Quality</b> &nbsp; الجودة</td>' + rate('quality') + '</tr><tr><td><b>Response</b> &nbsp; الاستجابة</td>' + rate('response') + '</tr>' +
       '<tr><td colspan="5" style="height:34px"><b>Customer Comments:</b> &nbsp; تعليقات العميل: <span class="svp-v">' + esc(c.comments || '') + '</span></td></tr></table>' +
@@ -3801,8 +3878,15 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       '<td class="svp-sg">Name: <span class="svp-v">' + esc(c.name || '') + '</span>' + (c.designation ? ' &nbsp; Designation: <span class="svp-v">' + esc(c.designation) + '</span>' : '') + '<br>Signature: ' + img(c.sig, 46) + '' + '</td></tr>' +
       '<tr><td colspan="2"><b>If you have any feedback or comments, please call our 24/7 Customer Response Centre @ 8008200</b></td></tr><tr><td colspan="2"><b>For Imdaad’s Official Use Only</b></td></tr>' +
       '<tr><td><b>Engineer Details</b></td><td><b>Supervisor Details</b></td></tr><tr><td>Name &amp; Signature:</td><td>Name &amp; Signature:</td></tr></table></div>';
-    var ex = (p.extra || []).filter(function (x) { return I[x]; }), p2 = '';
-    if (ex.length) { var cells = ''; for (var i = 0; i < ex.length; i += 2) cells += '<tr><td class="svp-pic2">' + img(ex[i], 220) + '</td><td class="svp-pic2">' + (ex[i + 1] ? img(ex[i + 1], 220) : '') + '</td></tr>'; p2 = '<div class="svp-pg">' + head + '<table class="svp"><tr><td colspan="2" class="svp-ct">Additional Photos</td></tr>' + cells + '</table></div>'; }
+    var p2 = '';
+    if (pv2) {
+      var rest = function (arr) { return (arr || []).slice(1).filter(function (x) { return I[x]; }); };
+      var rb = rest(p.before), rd = rest(p.during), ra = rest(p.after), n = Math.max(rb.length, rd.length, ra.length);
+      if (n) { var cells = ''; for (var i = 0; i < n; i++) cells += '<tr><td class="svp-pic2" style="width:33.33%">' + img(rb[i], 210) + '</td><td class="svp-pic2" style="width:33.33%">' + img(rd[i], 210) + '</td><td class="svp-pic2" style="width:33.34%">' + img(ra[i], 210) + '</td></tr>'; p2 = '<div class="svp-pg">' + head + '<table class="svp"><tr><td colspan="3" class="svp-ct">Additional Photos</td></tr><tr class="svp-hd"><td style="width:33.33%">Before</td><td style="width:33.33%">During</td><td style="width:33.34%">After</td></tr>' + cells + '</table></div>'; }
+    } else {
+      var ex = (p.extra || []).filter(function (x) { return I[x]; });
+      if (ex.length) { var cells = ''; for (var i = 0; i < ex.length; i += 2) cells += '<tr><td class="svp-pic2">' + img(ex[i], 220) + '</td><td class="svp-pic2">' + (ex[i + 1] ? img(ex[i + 1], 220) : '') + '</td></tr>'; p2 = '<div class="svp-pg">' + head + '<table class="svp"><tr><td colspan="2" class="svp-ct">Additional Photos</td></tr>' + cells + '</table></div>'; }
+    }
     return [p1, p2].filter(Boolean);
   }
   var SVP_CSS = '.svp-pg{width:794px;min-height:1123px;padding:26px 30px;box-sizing:border-box;background:#fff;color:#000;font:11px Arial,Helvetica,sans-serif;position:relative}' +
@@ -3839,7 +3923,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.34';
+  var DM_VER = 'v5.36';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
