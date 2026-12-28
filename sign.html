@@ -42,6 +42,7 @@ input,textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding
 .done h2{color:var(--navy)}
 .foot{text-align:center;font-size:.78rem;color:var(--ink2);margin-top:22px}
 .ba3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.ba3 figure{margin:0}.ba3 img{width:100%;height:110px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:#e9edf2;cursor:zoom-in}.ba3 figcaption{font-size:.72rem;color:var(--ink2);text-align:center;margin-top:3px}
+.ba3m{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px}.ba3m .c3h{font-size:.78rem;font-weight:700;color:var(--navy);text-align:center;margin-bottom:5px}.ba3m .big{width:100%;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:#e9edf2;cursor:zoom-in}.ba3m .c3g{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}.ba3m .c3g img{width:100%;height:52px;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:#e9edf2;cursor:zoom-in}
 #zoom{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;z-index:9}
 #zoom img{max-width:96vw;max-height:92vh}
 </style>
@@ -75,8 +76,7 @@ input,textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding
     m.innerHTML = '<div class="note"><b>This survey is for Service Request ' + esc(j.sr) + ' only.</b><div class="ar">هذا الاستبيان خاص بالبلاغ رقم ' + esc(j.sr) + ' فقط.</div></div>' +
       '<div class="card"><h3>Work done · العمل المنجز</h3><div class="kv">' + kv('Location', 'الموقع', esc(j.loc) + (j.zone ? ' (Zone ' + esc(j.zone) + ')' : '')) + kv('Reported', 'تاريخ البلاغ', esc(j.rdate)) + kv('Completed', 'تاريخ الإنجاز', esc(fmt(j.to))) +
       (j.lines || []).map(function (l) { return kv('Work', 'العمل', esc(l.d) + ' — Completed ✓'); }).join('') + '</div>' +
-      '<div class="ba"><figure><img id="pb" alt="Before"' + (j.before ? ' src="' + esc(j.before) + '"' : '') + '><figcaption>Before · قبل</figcaption></figure><figure><img id="pa" alt="After"' + (j.after && j.after[0] ? ' src="' + esc(j.after[0]) + '"' : '') + '><figcaption>After · بعد</figcaption></figure></div>' +
-      (more.length ? '<div class="more">' + more.map(function (u, i) { return '<img alt="Photo ' + (i + 2) + '" src="' + esc(u) + '">'; }).join('') + '</div>' : '') + '</div>' +
+           photosHTML(j) + '</div>' +
       '<div class="card"><h3>Your feedback · تقييمك</h3>' + rate('quality', 'Quality', 'الجودة') + rate('response', 'Response', 'الاستجابة') +
       '<label class="f" for="cm">Comments · تعليقات (optional)</label><textarea id="cm" rows="2" maxlength="600"></textarea>' +
       '<label class="f" for="nm">Your name · الاسم</label><input id="nm" maxlength="120" value="' + esc(j.cust && j.cust.name) + '">' +
@@ -85,7 +85,7 @@ input,textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding
       '<button class="go" id="go">Submit · إرسال</button><div class="err" id="err"></div></div>' +
       '<p class="foot">Imdaad FM · 24/7 Customer Response Centre 800 8200<br>This link works once and expires on ' + esc(String(j.exp || '').slice(0, 10)) + '.</p>';
     Array.prototype.forEach.call(document.querySelectorAll('.rate'), function (g) { var k = g.getAttribute('data-k'); Array.prototype.forEach.call(g.querySelectorAll('button'), function (b) { b.onclick = function () { A[k] = b.getAttribute('data-v'); Array.prototype.forEach.call(g.querySelectorAll('button'), function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }; }); });
-    Array.prototype.forEach.call(document.querySelectorAll('.ba img,.more img'), function (im) { im.onclick = function () { if (!im.src) return; var z = document.getElementById('zoom'); z.querySelector('img').src = im.src; z.style.display = 'flex'; }; });
+    Array.prototype.forEach.call(document.querySelectorAll('.ba img,.more img,.ba3m img'), function (im) { im.onclick = function () { if (!im.src) return; var z = document.getElementById('zoom'); z.querySelector('img').src = im.src; z.style.display = 'flex'; }; });
     document.getElementById('zoom').onclick = function () { this.style.display = 'none'; };
     var pad = makePad(document.getElementById('pad')); document.getElementById('clr').onclick = pad.clear;
     document.getElementById('go').onclick = function () {
@@ -142,6 +142,16 @@ input,textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding
           m.innerHTML = '<div class="done"><div class="ok">✓</div><h2>Thank you</h2><p>The PPM report of <b>Work Order ' + esc(j.wo) + '</b> is approved and signed.</p><p class="ar">شكراً لك، تم اعتماد وتوقيع تقرير الصيانة الوقائية لأمر العمل رقم <b>' + esc(j.wo) + '</b>.</p><p class="foot">This link is now closed. · تم إغلاق هذا الرابط.<br>24/7 Customer Response Centre · 800 8200</p></div>';
         }).catch(function () { e.textContent = 'No connection. Please try again. · لا يوجد اتصال، أعد المحاولة.'; b.disabled = false; b.textContent = 'Approve and sign · اعتماد وتوقيع'; });
     };
+  }
+   function photosHTML(j) {
+    var im = function (u, cls) { return '<img' + (cls ? ' class="' + cls + '"' : '') + ' alt="Photo" src="' + esc(u) + '">'; };
+    if (j.pv === 2) {
+      var col = function (title, arr) { arr = (arr || []).filter(Boolean); return '<div class="c3"><div class="c3h">' + title + '</div>' + (arr.length ? im(arr[0], 'big') + (arr.length > 1 ? '<div class="c3g">' + arr.slice(1).map(function (u) { return im(u, ''); }).join('') + '</div>' : '') : '') + '</div>'; };
+      return '<div class="ba3m">' + col('Before · قبل', j.beforeAll) + col('During · أثناء', j.duringAll) + col('After · بعد', j.afterAll) + '</div>';
+    }
+    var more = (j.after || []).slice(1);
+    return '<div class="ba"><figure><img alt="Before"' + (j.before ? ' src="' + esc(j.before) + '"' : '') + '><figcaption>Before · قبل</figcaption></figure><figure><img alt="After"' + (j.after && j.after[0] ? ' src="' + esc(j.after[0]) + '"' : '') + '><figcaption>After · بعد</figcaption></figure></div>' +
+      (more.length ? '<div class="more">' + more.map(function (u, i) { return '<img alt="Photo ' + (i + 2) + '" src="' + esc(u) + '">'; }).join('') + '</div>' : '');
   }
   function kv(en, ar, v) { return '<div><b>' + en + ' · <bdi>' + ar + '</bdi>:</b> <bdi dir="ltr">' + v + '</bdi></div>'; }
   function rate(k, en, ar) { return '<div class="lbl">' + en + ' · ' + ar + '</div><div class="rate" data-k="' + k + '">' + Q.map(function (q) { return '<button type="button" data-v="' + q[0] + '" aria-pressed="false">' + q[0] + '<br><span>' + q[1] + '</span></button>'; }).join('') + '</div>'; }
