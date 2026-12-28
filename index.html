@@ -1107,8 +1107,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       try { var w = await sb.from('upload_log').select('id').eq('kind', 'wo').order('id', { ascending: false }).limit(1); if (!w.error && w.data && w.data[0]) woStamp = 'wo' + w.data[0].id; } catch (e) { }
       try { return await cachedTable('wo', 'wo_list', 'wo,wtype,cat,done,cost,sr,fz,zn,trade,rd,status', 'wo', 'wo', null, woStamp); } catch (e) { return []; }
     })();
-    var pSv = svsLoad(), pSc = scopeLoad();
-    var all = await Promise.all([pSr, loadReports(), pPpm, pSn, pXf, pWo, pSv, pSc]);
+    var pSv = svsLoad(), pSc = scopeLoad(), pRg = regStatusLoad();
+    var all = await Promise.all([pSr, loadReports(), pPpm, pSn, pXf, pWo, pSv, pSc, pRg]);
     var sr = all[0], reps = all[1], ppm = all[2], snaps = all[3], util = undefined, xf = {};
     reps.list = repsMerge(reps.list, all[6]);
     (all[4] || []).forEach(function (x) { xf[x.id] = x; });
@@ -1119,7 +1119,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var cfg = cfgRow.config || {}, lg = cfgRow.logos || {}, dl = logos();
     return {
       config: cfg, logos: { left: lg.left || dl.left, lw: lg.lw || dl.lw, right: lg.right || dl.right, rw: lg.rw || dl.rw },
-      pptTpl: window.DM_PPT_TPL || null, cm: sr, ppm: ppm, util: util, wo: wo, svs: all[6], scope: all[7] || [], snapshots: snaps.map(function (s) { return { c: +s.c, t: s.t, o: s.o, d: s.d || null }; }), reports: reps.list, syncKeys: reps.keys,
+      pptTpl: window.DM_PPT_TPL || null, cm: sr, ppm: ppm, util: util, wo: wo, svs: all[6], scope: all[7] || [], regst: all[8] || {}, snapshots: snaps.map(function (s) { return { c: +s.c, t: s.t, o: s.o, d: s.d || null }; }), reports: reps.list, syncKeys: reps.keys,
       meta: { ppmFile: (cfg.ppmUpload && cfg.ppmUpload.file) || cfg.ppmFile || '', cmFile: cfg.lastUpload ? cfg.lastUpload.file : 'SR Master Tracker', updated: cfg.lastUpload ? cfg.lastUpload.at : '' }
     };
   }
@@ -1129,6 +1129,20 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var build = function (rows) { var out = {}; (rows || []).forEach(function (x) { out[x.sr] = x; }); return out; };   // parallel paging (several thousand reports) instead of one page at a time
     try { return build(await fetchAll('svc_reports', 'sr,status,signed_at,mx_at,mx_closed_at', 'sr', null, 6)); }
     catch (e) { try { return build(await fetchAll('svc_reports', 'sr,status,signed_at,mx_at', 'sr', null, 6)); } catch (e2) { return null; } }
+  }
+  // SR register work status (computed server-side from the service report + RM status, never the tracker): { sr: code }
+  async function regStatusLoad() {
+    if (!profile || ['admin', 'operator', 'imdaad_engineer', 'manager'].indexOf(profile.role) < 0) return {};
+    try {
+      var out = {}, from = 0;
+      while (true) {
+        var r = await sb.rpc('sr_reg_status').order('sr').range(from, from + 999);
+        if (r.error) throw r.error;
+        (r.data || []).forEach(function (x) { out[String(x.sr)] = x.code; });
+        if (!r.data || r.data.length < 1000) break; from += 1000;
+      }
+      return out;
+    } catch (e) { return {}; }
   }
   async function scopeLoad() { try { var r = await sb.rpc('sup_scope_list'); return r.error ? [] : (r.data || []); } catch (e) { return []; } }
   function svsOf(id) { var R = RAWC && RAWC.svs; return R ? (R[String(id)] || false) : undefined; }
@@ -3825,7 +3839,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.32';
+  var DM_VER = 'v5.33';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -6850,10 +6864,21 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
 
   /* ---------- register ---------- */
   var REG = { page: 0, sort: 'rd', dir: -1 };
-  var REG_COLS = [['id', 'SR No'], ['wo', 'WO'], ['rd', 'Reported'], ['wt', 'Work type'], ['tr', 'Trade'], ['fz', 'Zone'], ['zn', 'Sub-zone'], ['area', 'Area'], ['loc2', 'Location'], ['grp', 'Priority'], ['st', 'Final (Maximo)'], ['age', 'Age (d)'], ['od', 'SLA'], ['ist', 'Internal (on-site)'], ['mx', 'Maximo WO status'], ['sup', 'Supervisor'], ['ls', 'Labour supervisor'], ['fc', 'Failure type'], ['tel', 'Contact No'], ['sum', 'Summary']];
+  var REG_COLS = [['id', 'SR No'], ['wo', 'WO'], ['rd', 'Reported'], ['wt', 'Work type'], ['tr', 'Trade'], ['fz', 'Zone'], ['zn', 'Sub-zone'], ['area', 'Area'], ['loc2', 'Location'], ['grp', 'Priority'], ['st', 'Final (Maximo)'], ['age', 'Age (d)'], ['od', 'SLA'], ['ist', 'Internal (on-site)'], ['mx', 'Maximo WO status'], ['sup', 'Supervisor'], ['ls', 'Labour supervisor'], ['rs', 'Work status'], ['fc', 'Failure type'], ['tel', 'Contact No'], ['sum', 'Summary']];
   function CAN_SAVE() { return CLOUD ? !!(PERMS && PERMS.export) : !!(CAPS.downloads || DEV); }
   function CAN_PRINT() { return CLOUD ? !!(PERMS && PERMS.print) : !!(CAPS.downloads || DEV); }
-  var REGF = { wt: '', scope: 'O', ls: '' };
+  var REGF = { wt: '', scope: 'O', ls: '', rs: '' };
+  // register work status (from the portal, computed in SQL sr_reg_status): code -> label, in pipeline order
+  var REG_STL = {
+    notdone: 'Work not completed at site',
+    inprog: 'Work in progress',
+    noreport: 'Completed at site, completion report not submitted',
+    photos: 'Completed at site, supporting photographs pending',
+    boq: 'Completed at site, BOQ / documentation pending',
+    sign: 'Completed at site, customer signature pending'
+  };
+  var REG_RS_ORDER = ['notdone', 'inprog', 'noreport', 'photos', 'boq', 'sign'];
+  function regStatusOf(o) { var m = RAW && RAW.regst, c = (m && m[o.id]) || ''; return (REG_STL[c] || c === 'done') ? c : 'notdone'; }
   // SR register: civil work types go to the civil labour supervisor of the zone (RM works settings); everything else is MEP (tracker "Supervisors")
   var CIVIL_WT = ['Carpentry & Door Hardware', 'Tiling & Flooring', 'Painting', 'Gypsum & False Ceiling', 'Waterproofing', 'Civil & Masonry', 'Metal & Steel Works', 'Interlock & Paving', 'Sports Surfaces & Tracks', 'Furniture & Fit-out'];
   function wtDisc(o) { return CIVIL_WT.indexOf(o.wt) >= 0 ? 'Civil' : 'MEP'; }
@@ -6875,7 +6900,9 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   // same split as RM works: open works marked for a contractor (quotation) are counted under "Contractor works", not under the team
   var REG_SUB = 'Contractor works (quotation)';
   function regLs(o) { return o.st === 'O' && typeof rmState === 'function' && rmState(o).st === 'sub' ? REG_SUB : labSup(o); }
-  function regBase(cm) { var a = regScoped(cm); return REGF.ls ? a.filter(function (o) { return regLs(o) === REGF.ls; }) : a; }
+  function regBase(cm) { var a = regScoped(cm); if (REGF.ls) a = a.filter(function (o) { return regLs(o) === REGF.ls; }); if (REGF.rs) a = a.filter(function (o) { return regStatusOf(o) === REGF.rs; }); return a; }
+  // counts per work status over the current scope (before the status filter), for the dropdown labels
+  function regStatusCounts(cm) { var a = regScoped(cm); if (REGF.ls) a = a.filter(function (o) { return regLs(o) === REGF.ls; }); var m = {}; REG_RS_ORDER.forEach(function (k) { m[k] = 0; }); a.forEach(function (o) { var c = regStatusOf(o); if (m[c] == null) m[c] = 0; m[c]++; }); return m; }
   // labour supervisors with their works (Civil / MEP) and zones, as in RM works
   function labSupList(cm) {
     var m = {};
@@ -6899,6 +6926,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       '<div class="f"><label for="regScope">SRs</label><select id="regScope">' + opt('O', 'Open SRs only', REGF.scope) + opt('', 'All SRs (open and closed)', REGF.scope) + '</select></div>' +
       '<div class="f"><label for="regWt">Work type</label><select id="regWt">' + opt('', 'All work types (' + fmt(base.length) + ')', REGF.wt) + sum.filter(function (r) { return !r._cls; }).map(function (r) { return opt(r.wt, r.wt + ' (' + fmt(r.total) + ')', REGF.wt); }).join('') + '</select></div>' +
       '<div class="f"><label for="regLs">Labour supervisor</label><select id="regLs" style="min-width:340px">' + opt('', 'All labour supervisors', REGF.ls) + labSupList(cm).map(function (r) { return opt(r.name, r.name + '  —  ' + r.w + (r.z ? ' · Zones ' + r.z : '') + ' (' + fmt(r.n) + ')', REGF.ls); }).join('') + '</select></div>' +
+      (function () { var rc = regStatusCounts(cm); return '<div class="f"><label for="regRs">Work status</label><select id="regRs" style="min-width:300px">' + opt('', 'All work statuses', REGF.rs) + REG_RS_ORDER.map(function (k) { return opt(k, REG_STL[k] + ' (' + fmt(rc[k] || 0) + ')', REGF.rs); }).join('') + '</select></div>'; })() +
       (CAN_SAVE() ? '<div class="f" style="align-self:flex-end"><button class="btn primary" id="regWl" title="Summary sheet plus one work list per work type, with follow-up columns">Work lists (Excel) ⬇</button></div>' : '') +
       (CLOUD && ROLE === 'admin' ? '<div class="f" style="align-self:flex-end"><button class="btn" id="regWlp" title="Admin only: the same work lists with the before photo (from Maximo) of each SR in a large cell">Work lists (Excel) + photo ⬇</button></div>' : '') + '</div>';
     return section('', 'Work type analysis', '', 'Every SR is sorted into a work type from its description (summary), e.g. plumbing, carpentry, painting, tiling. Showing ' + scopeTxt + ' for the filters at the top. Click a work type to list its SRs. Labour supervisor (from the tracker Service Type): CIVIL / CARP go to the civil supervisor of the zone; AD-HOC works have no supervisor; all other works are MEP and follow the tracker Supervisors column.', ctl + panel('SRs by work type', fmt(base.length) + ' ' + scopeTxt, tbl)) +
@@ -6964,9 +6992,11 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   function bindRegister(cm) {
     var base = regBase(cm), rows = REGF.wt ? base.filter(function (o) { return o.wt === REGF.wt; }) : base.slice();
+    rows.forEach(function (o) { o.rs = regStatusOf(o); });   // for sorting / export by work status
     var sc = $('#regScope'); if (sc) sc.onchange = function () { REGF.scope = sc.value; REG.page = 0; render(); };
     var wsel = $('#regWt'); if (wsel) wsel.onchange = function () { REGF.wt = wsel.value; REG.page = 0; render(); };
     var lsel = $('#regLs'); if (lsel) lsel.onchange = function () { REGF.ls = lsel.value; REG.page = 0; render(); };
+    var rsel2 = $('#regRs'); if (rsel2) rsel2.onchange = function () { REGF.rs = rsel2.value; REG.page = 0; render(); };
     Array.prototype.forEach.call(document.querySelectorAll('#view [data-wt]'), function (l) { l.onclick = function (e) { e.preventDefault(); var t = l.getAttribute('data-wt'); REGF.wt = REGF.wt === t ? '' : t; REG.page = 0; render(); setTimeout(function () { var el = $('#regTable'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); }; });
     var wl = $('#regWl'); if (wl) wl.onclick = function () { workListsXlsx(base, wl); };
     var wlp = $('#regWlp'); if (wlp) wlp.onclick = function () { if (ROLE === 'admin') workListsXlsx(base, wlp, true); };
@@ -6978,7 +7008,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       var h = '<table class="t"><thead><tr>' + REG_COLS.map(function (c) { return '<th class="sort' + (c[0] === 'age' ? ' n' : '') + '" data-k="' + c[0] + '">' + esc(c[1]) + (REG.sort === c[0] ? (REG.dir > 0 ? ' ▲' : ' ▼') : '') + '</th>'; }).join('') + '</tr></thead><tbody>';
       sl.forEach(function (o) {
         var pc = phCount(o.id);
-        h += '<tr><td><a href="#" class="srl" data-sr="' + esc(o.id) + '">' + esc(o.id) + '</a>' + (pc ? ' <span class="phb" title="' + pc + ' photo(s) from Maximo">📷' + pc + '</span>' : '') + (CLOUD && window.DM_CLOUD.flagPill ? ' ' + window.DM_CLOUD.flagPill(o.id) : '') + '</td><td>' + esc(o.wo) + '</td><td>' + dstr(o.rd) + '</td><td>' + esc(o.wt) + '</td><td>' + esc(tl(o.tr)) + '</td><td>' + esc(o.fz) + '</td><td>' + esc(o.zn) + '</td><td>' + esc(o.area) + '</td><td class="wrapc">' + esc(o.loc2) + '</td><td>' + esc(o.grp) + (o.pr ? ' P' + o.pr : '') + '</td><td>' + (o.st === 'O' ? '<span class="pill avg">Open</span>' : '<span class="pill good">Closed</span>') + '</td><td class="n">' + (o.st === 'O' ? o.age : '') + '</td><td>' + (o.od ? '<span class="pill bad">Overdue</span>' : o.sla === 'met' ? 'Met' : o.sla === 'breach' ? '<span class="bad-t">Late</span>' : '') + '</td><td>' + esc(o.ist) + '</td><td>' + esc(o.mx) + '</td><td>' + esc(o.sup) + '</td><td>' + esc(labSup(o)) + '</td><td>' + esc(o.fc) + '</td><td>' + esc(o.tel) + '</td><td class="wrapc">' + esc(o.sum) + '</td></tr>';
+        h += '<tr><td><a href="#" class="srl" data-sr="' + esc(o.id) + '">' + esc(o.id) + '</a>' + (pc ? ' <span class="phb" title="' + pc + ' photo(s) from Maximo">📷' + pc + '</span>' : '') + (CLOUD && window.DM_CLOUD.flagPill ? ' ' + window.DM_CLOUD.flagPill(o.id) : '') + '</td><td>' + esc(o.wo) + '</td><td>' + dstr(o.rd) + '</td><td>' + esc(o.wt) + '</td><td>' + esc(tl(o.tr)) + '</td><td>' + esc(o.fz) + '</td><td>' + esc(o.zn) + '</td><td>' + esc(o.area) + '</td><td class="wrapc">' + esc(o.loc2) + '</td><td>' + esc(o.grp) + (o.pr ? ' P' + o.pr : '') + '</td><td>' + (o.st === 'O' ? '<span class="pill avg">Open</span>' : '<span class="pill good">Closed</span>') + '</td><td class="n">' + (o.st === 'O' ? o.age : '') + '</td><td>' + (o.od ? '<span class="pill bad">Overdue</span>' : o.sla === 'met' ? 'Met' : o.sla === 'breach' ? '<span class="bad-t">Late</span>' : '') + '</td><td>' + esc(o.ist) + '</td><td>' + esc(o.mx) + '</td><td>' + esc(o.sup) + '</td><td>' + esc(labSup(o)) + '</td><td>' + esc(REG_STL[regStatusOf(o)] || '') + '</td><td>' + esc(o.fc) + '</td><td>' + esc(o.tel) + '</td><td class="wrapc">' + esc(o.sum) + '</td></tr>';
       });
       $('#regTable').innerHTML = h + '</tbody></table>';
       if (CLOUD && window.DM_CLOUD.loadSrTrade && window.DM_CLOUD.srTradeReady && !window.DM_CLOUD.srTradeReady()) window.DM_CLOUD.loadSrTrade();
@@ -6992,13 +7022,13 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var xlB = $('#regXl'); if (xlB) xlB.onclick = function () {
       if (CLOUD && window.DM_CLOUD.flagLabel) rows.forEach(function (o) { o.flag = window.DM_CLOUD.flagLabel(o.id); });
       var sp = { title: 'SR register', ar: 'سجل البلاغات', cols: XC.map(function (c) { return { k: c[0], label: c[1], t: c[0] === 'age' ? 'int' : (c[0] === 'sum' || c[0] === 'loc2') ? 'wrap' : 'text' }; }),
-        rows: rows.map(function (o) { var r = {}; XC.forEach(function (c) { var k = c[0]; r[k] = k === 'rd' ? dstr(o.rd) : k === 'tr' ? tl(o.tr) : k === 'od' ? (o.od ? 'Overdue' : o.sla === 'met' ? 'Met' : o.sla === 'breach' ? 'Late' : '') : k === 'st' ? (o.st === 'O' ? 'Open' : 'Closed') : k === 'age' ? (o.st === 'O' ? o.age : null) : k === 'ls' ? labSup(o) : o[k]; }); return r; }) };
+        rows: rows.map(function (o) { var r = {}; XC.forEach(function (c) { var k = c[0]; r[k] = k === 'rd' ? dstr(o.rd) : k === 'tr' ? tl(o.tr) : k === 'od' ? (o.od ? 'Overdue' : o.sla === 'met' ? 'Met' : o.sla === 'breach' ? 'Late' : '') : k === 'st' ? (o.st === 'O' ? 'Open' : 'Closed') : k === 'age' ? (o.st === 'O' ? o.age : null) : k === 'ls' ? labSup(o) : k === 'rs' ? (REG_STL[regStatusOf(o)] || '') : o[k]; }); return r; }) };
       exportTable(sp, xlB);
     };
     var csvB = $('#regCsv'); if (csvB) csvB.onclick = function () {
       if (CLOUD && window.DM_CLOUD.flagLabel) rows.forEach(function (o) { o.flag = window.DM_CLOUD.flagLabel(o.id); });
       var lines = [XC.map(function (c) { return c[1]; }).join(',')];
-      rows.forEach(function (o) { lines.push(XC.map(function (c) { var v = c[0] === 'rd' ? dstr(o.rd) : c[0] === 'tr' ? tl(o.tr) : c[0] === 'od' ? (o.od ? 'Overdue' : o.sla) : c[0] === 'st' ? (o.st === 'O' ? 'Open' : 'Closed') : c[0] === 'ls' ? labSup(o) : o[c[0]]; v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')); });
+      rows.forEach(function (o) { lines.push(XC.map(function (c) { var v = c[0] === 'rd' ? dstr(o.rd) : c[0] === 'tr' ? tl(o.tr) : c[0] === 'od' ? (o.od ? 'Overdue' : o.sla) : c[0] === 'st' ? (o.st === 'O' ? 'Open' : 'Closed') : c[0] === 'ls' ? labSup(o) : c[0] === 'rs' ? (REG_STL[regStatusOf(o)] || '') : o[c[0]]; v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')); });
       saveFile('DM_SR_Register_' + iso(CUT) + '.csv', '﻿' + lines.join('\n'));
     };
     draw();
