@@ -1562,6 +1562,8 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     var h = '<div class="svc-tabs" role="tablist" style="margin-bottom:8px">' + chip('all', 'All') + chip('signed', 'Signed') + chip('unsigned', 'Not signed') + '</div>';
     h += !items.length ? '<p class="sv-empty">No match in To do, Rework or Completed.</p>'
       : '<div class="sv-meta" style="margin:0 0 6px">' + items.length + ' result(s) across all your tabs</div>' + items.slice(0, 200).map(function (e) {
+        var ro = (typeof svcOn === 'function' && svcOn()) ? svcOf(e.id) : { st: 'todo' };
+        if (ro.st && ro.st !== 'todo') return svcCardHTML({ sr: e.id, o: ro, d: svcData(e.id) });   // a service report exists → show its real card (Continue / Sign now / Resend)
         var tabs = e.tabs.map(function (t) { return '<span class="pill na">' + esc(t) + '</span>'; }).join(' ');
         return '<article class="sv-card sv-srch" data-id="' + esc(e.id) + '" data-go="' + esc(e.id) + '" data-gof="' + esc(e.go) + '"><div class="sv-row"><b class="sv-sr">SR ' + esc(e.id) + '</b> ' + tabs + ' ' + svSigTag(e.id) + '</div><div class="sv-loc">' + esc(String(e.loc || '').replace(/_/g, ' · ')) + '</div><div class="sv-sum2">' + esc(e.sum || '') + '</div><button class="sv-link" data-go2="' + esc(e.id) + '" data-gof="' + esc(e.go) + '">Open ›</button></article>';
       }).join('');
@@ -1569,6 +1571,15 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     Array.prototype.forEach.call(document.querySelectorAll('#svList [data-sig]'), function (b) { b.onclick = function () { SV.sig = b.getAttribute('data-sig'); svList(); }; });
     Array.prototype.forEach.call(document.querySelectorAll('#svList [data-go2]'), function (b) { b.onclick = function (ev) { ev.stopPropagation(); svGoTo(b.getAttribute('data-go2'), b.getAttribute('data-gof')); }; });
     Array.prototype.forEach.call(document.querySelectorAll('#svList .sv-srch'), function (c) { c.onclick = function () { svGoTo(c.getAttribute('data-go'), c.getAttribute('data-gof')); }; });
+    // service-report cards shown in search: bind their actions (Continue / Sign now / Resend / Delete / Re-open)
+    Array.prototype.forEach.call(document.querySelectorAll('#svList .sv-card[data-id] [data-sva]'), function (b) {
+      b.onclick = function (ev) {
+        ev.stopPropagation();
+        var sr = b.closest('.sv-card').getAttribute('data-id'), a = b.getAttribute('data-sva');
+        if (a === 'open') svcOpen(sr); else if (a === 'sign') svcSignSession([sr]); else if (a === 'link') svcLinkSheet([sr]);
+        else if (a === 'del') svcWithdraw(sr, 'delete'); else if (a === 'reopen') svcWithdraw(sr, 'edit');
+      };
+    });
   }
   function svList() {
     var gq = (SV.q || '').trim().toLowerCase(); if (gq) return svSearchList(gq);
@@ -3358,7 +3369,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
         '<div class="sv-sum2">' + (d.lines || []).map(function (x) { return esc(x.d) + ' — <b>Completed</b>'; }).join('<br>') + '</div><div class="sv-meta">' + esc(svcFmtDT(d.from)) + ' → ' + esc(svcFmtDT(d.to)) + '</div></section>' +
         '<section class="svc-card"><h4>Customer feedback · ملاحظات العميل</h4>' + svcRateHTML('quality', 'Quality', 'الجودة') + svcRateHTML('response', 'Response', 'الاستجابة') +
         '<div class="svc-grid">' + svcIn('sgCm', 'Comments · تعليقات العميل', '', { area: 1 }) + svcIn('sgNm', 'Customer name · الاسم', c.name, { half: 1 }) + svcIn('sgDs', 'Designation · الوظيفة', c.designation, { half: 1 }) + '</div>' +
-        '<div class="svc-lbl">Signature · التوقيع</div><div class="svc-padw"><canvas id="sgPad"></canvas></div><button class="sv-link" id="sgClr">Clear · مسح</button></section>' +
+        '<div class="svc-lbl">Signature · التوقيع</div><div class="svc-padw"><canvas id="sgPad"></canvas></div><button class="sv-link" id="sgClr">Clear</button></section>' +
         '<div class="svc-foot"><button class="sv-b" id="sgSkip">Skip</button><button class="sv-b svc-good svc-wide" id="sgGo">✍ Sign ' + (i + 1 < list.length ? '& next ›' : '& finish') + '</button></div>');
       $('#svOv').onclick = null; $('#svX').onclick = finish;
       photoUrls([p.before, p.after].filter(Boolean)).then(function (u) { if ($('#sgB')) $('#sgB').src = u[p.before] || ''; if ($('#sgA')) $('#sgA').src = u[p.after] || ''; });
@@ -3923,7 +3934,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.36';
+  var DM_VER = 'v5.37';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -8100,7 +8111,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       '</div>' + warn +
       '<div class="note" style="margin:10px 0">سيُستبدل بالكامل: المرحلة والمرجع والمبلغ (قبل الضريبة) وتاريخ التقديم وتاريخ/مهندس القرار والمقاول والملاحظة — فقط للأعمال المصنّفة مقاول حالياً. راجع العيّنة ثم اضغط «تطبيق».</div>' +
       (p.plan.length ? '<div class="tw"><table class="t rmt"><thead><tr><th>SR</th><th>المرحلة</th><th>المبلغ</th><th>المرجع</th><th>المقاول</th><th>الوصف</th></tr></thead><tbody>' + rowsH + '</tbody></table></div>' + (p.plan.length > 60 ? '<div class="muted" style="margin-top:4px">تُعرض أول 60 فقط؛ سيُطبَّق على الكلّ.</div>' : '') : '<div class="bad-t">لا يوجد ما يُحدَّث.</div>') +
-      '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><button class="btn" id="rmImpCancel">إلغاء</button>' + (p.plan.length ? '<button class="btn primary" id="rmImpApply">تطبيق على ' + fmt(p.plan.length) + ' طلب</button>' : '') + '</div>' +
+      '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><button class="btn" id="rmImpCancel">Cancel</button>' + (p.plan.length ? '<button class="btn primary" id="rmImpApply">Apply to ' + fmt(p.plan.length) + ' request' + (p.plan.length === 1 ? '' : 's') + '</button>' : '') + '</div>' +
       '<div class="status" id="rmImpSt" style="margin-top:8px"></div></div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', function (e) { if (e.target === ov) rmImpClose(); });
