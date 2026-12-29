@@ -3934,7 +3934,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.39';
+  var DM_VER = 'v5.40';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
@@ -5916,7 +5916,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
   function woCosts(list) {
     var c = { CM: { n: 0, d: 0, c: 0, wa: 0 }, PPM: { n: 0, d: 0, c: 0, wa: 0 }, ADHOC: { n: 0, d: 0, c: 0, wa: 0 } };
-    list.forEach(function (w) { var a = c[w.cat]; if (!a) return; a.n++; if (w.done) { a.d++; a.c += +w.cost || 0; } else a.wa++; });
+    list.forEach(function (w) { var a = c[w.cat]; if (!a) return; a.n++; if (w.status === 'COMP' || w.status === 'CLOSE') { a.d++; a.c += +w.cost || 0; } else a.wa++; });
     return c;
   }
   function aed(v) { return 'AED ' + fmt(Math.round(v || 0)); }
