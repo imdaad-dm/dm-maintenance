@@ -2930,7 +2930,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     if (svcIsPv2Ph(F.ph)) { F.ph.before = F.ph.before || []; F.ph.during = F.ph.during || []; F.ph.after = F.ph.after || []; }
     else F.ph.extra = F.ph.extra || [];
     if (F.data && F.data.fromPdf && !F.data.pdfMerged) F.data = svcPdfMerge(svcNew(F.info || {}), F.data);
-    if (F.fresh && !VIEW) { try { var pf = await sb.rpc('ext_prefill', { p_sr: String(sr) }); var pd = !pf.error && pf.data; if (pd && pd.data) { F.data = svcPdfMerge(F.data, pd.data); var pp = pd.photos || {}; if (pp.before) F.ph.before = { path: pp.before }; if (pp.after) F.ph.after = { path: pp.after }; (pp.extra || []).slice(0, SVC_MAXEXTRA).forEach(function (p) { F.ph.extra.push({ path: p }); }); if (pd.note) svToast('Filled in from the email report. Engineer\'s note: ' + pd.note); } } catch (e) { } }
+    if (F.fresh && !VIEW) { try { var pf = await sb.rpc('ext_prefill', { p_sr: String(sr) }); var pd = !pf.error && pf.data; if (pd && pd.data) { F.data = svcPdfMerge(F.data, pd.data); var pp = pd.photos || {}; if (svcIsPv2Ph(F.ph)) { if (pp.before) F.ph.before.push({ path: pp.before }); if (pp.after) F.ph.after.push({ path: pp.after }); (pp.extra || []).slice(0, SVC_MAXEXTRA).forEach(function (p) { F.ph.before.push({ path: p }); }); } else { if (pp.before) F.ph.before = { path: pp.before }; if (pp.after) F.ph.after = { path: pp.after }; (pp.extra || []).slice(0, SVC_MAXEXTRA).forEach(function (p) { F.ph.extra.push({ path: p }); }); } if (pd.note) svToast('Filled in from the email report. Engineer\'s note: ' + pd.note); } } catch (e) { } }
     var rw = SV.rwMap && SV.rwMap[sr]; if (rw && !svRwDone(rw)) { if (!F.ph.before && rw.before) F.ph.before = { path: rw.before }; if (!F.ph.after && rw.after) F.ph.after = { path: rw.after }; F.data.rework = rw.memo || 'Rework'; }
     if ((!F.ph.before || !F.ph.after) && !VIEW) { try { var rp = await sb.rpc('report_photos', { p_sr: String(sr) }); var q = !rp.error && (rp.data || [])[0]; if (q) { if (!F.ph.before && q.before) F.ph.before = { path: q.before }; if (!F.ph.after && q.after) F.ph.after = { path: q.after }; } } catch (e) { } }
     F.cand = svcCand(F, null);
@@ -3934,7 +3934,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.37';
+  var DM_VER = 'v5.38';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
