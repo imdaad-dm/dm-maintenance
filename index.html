@@ -1563,7 +1563,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
     h += !items.length ? '<p class="sv-empty">No match in To do, Rework or Completed.</p>'
       : '<div class="sv-meta" style="margin:0 0 6px">' + items.length + ' result(s) across all your tabs</div>' + items.slice(0, 200).map(function (e) {
         var ro = (typeof svcOn === 'function' && svcOn()) ? svcOf(e.id) : { st: 'todo' };
-        if (ro.st && ro.st !== 'todo') return svcCardHTML({ sr: e.id, o: ro, d: svcData(e.id) });   // a service report exists → show its real card (Continue / Sign now / Resend)
+        if (ro.st && ro.st !== 'todo') { var st0 = SVC.tab; SVC.tab = 'draft'; var rc = svcCardHTML({ sr: e.id, o: ro, d: svcData(e.id) }); SVC.tab = st0; return rc; }   // a service report exists → show its real card (Continue / Sign now / Resend)
         var tabs = e.tabs.map(function (t) { return '<span class="pill na">' + esc(t) + '</span>'; }).join(' ');
         return '<article class="sv-card sv-srch" data-id="' + esc(e.id) + '" data-go="' + esc(e.id) + '" data-gof="' + esc(e.go) + '"><div class="sv-row"><b class="sv-sr">SR ' + esc(e.id) + '</b> ' + tabs + ' ' + svSigTag(e.id) + '</div><div class="sv-loc">' + esc(String(e.loc || '').replace(/_/g, ' · ')) + '</div><div class="sv-sum2">' + esc(e.sum || '') + '</div><button class="sv-link" data-go2="' + esc(e.id) + '" data-gof="' + esc(e.go) + '">Open ›</button></article>';
       }).join('');
