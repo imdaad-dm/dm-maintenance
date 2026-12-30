@@ -3278,7 +3278,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
   }
 
   // ---------- save
-  function svcPhStore(ph) { var c = function (x) { return x ? (x.path ? { path: x.path } : { blob: x.blob }) : null; }; return { before: c(ph.before), after: c(ph.after), extra: (ph.extra || []).map(c).filter(Boolean) }; }
+  function svcPhStore(ph) { var c = function (x) { return x ? (x.path ? { path: x.path } : { blob: x.blob }) : null; }; if (svcIsPv2Ph(ph)) { var col = function (a) { return (a || []).map(c).filter(Boolean); }; return { pv: 2, before: col(ph.before), during: col(ph.during), after: col(ph.after) }; } return { before: c(ph.before), after: c(ph.after), extra: (ph.extra || []).map(c).filter(Boolean) }; }
   async function svcSaveLocal(status, quiet) {
     var F = SVC.F; F.status = status;
     var rec = { sr: F.sr, info: F.info, data: F.data, ph: svcPhStore(F.ph), status: status, dirty: true, at: new Date().toISOString() };
@@ -3934,7 +3934,7 @@ if (typeof module !== 'undefined') module.exports = FAILURE_RULES;
       }
     } catch (e) { }
   }
-  var DM_VER = 'v5.40';
+  var DM_VER = 'v5.41';
   async function svcPdf(r) {
     await svcLib('h2c', function () { return !!window.html2canvas; }); await svcLib('pdf', function () { return !!(window.jspdf && window.jspdf.jsPDF); });
     var I = await svcDataUrls(svcRepPaths(r)), pages = svcPdfHTML(r, I);
